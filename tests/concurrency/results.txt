@@ -1,0 +1,55 @@
+============================================================================
+RAPID RESPONSE DISPATCH SYSTEM - PHASE 1 CONCURRENCY PROOF
+============================================================================
+Timestamp      : 2026-12-05T23:58:14.675599+00:00
+Server URL     : http://localhost:8080
+DB Interface   : cli (127.0.0.1:3306/Rapid_Dispatch_System)
+Configuration  : threads=100, operators=20, incidents=120, mode=mixed
+
+[1/4] Resetting & seeding concurrency fixture in MySQL...
+      Seeded 20 AVAILABLE operators and 120 PENDING incidents.
+[2/4] Authenticating via POST /api/auth/login...
+      Obtained valid ADMIN and CITIZEN JWT tokens.
+[3/4] Firing 100 simultaneous HTTP requests via threading.Barrier...
+
+--- HTTP Execution Summary ---
+Wall Time          : 135.5 ms
+Endpoints Hit      : {'POST /api/admin/assign/run': 80, 'POST /api/incidents': 20}
+HTTP Status Codes  : {200: 80, 201: 20}
+Latency avg/p50/p95: 87.3 ms / 88.9 ms / 112.2 ms
+Request Errors     : 0
+
+[4/4] Running sql/concurrency_check.sql verification queries...
+
+--- Zero Double-Assignment Verification (ALL MUST BE 0 ROWS) ---
+  check1_operators_gt1_active_assignment          : 0 rows
+  check2_incidents_gt1_active_assignment          : 0 rows
+  check3_incidents_gt1_total_assignment           : 0 rows
+  check4_assigned_incidents_without_active_row    : 0 rows
+  check5_active_assignments_inconsistent_status   : 0 rows
+
+--- Post-Test Database State Summary ---
+  busy_operators                  : 20
+  available_operators             : 0
+  assigned_incidents              : 20
+  pending_incidents               : 120
+  active_assignments              : 20
+  success_logs                    : 20
+  failed_logs                     : 33
+  aged_sev1_assigned_of_5         : 5
+
+--- Priority Aging Proof (Incidents 1..5 aged Sev-1 vs 6..10 fresh Sev-5) ---
+  incident_id=1 | sev=1 | status=ASSIGNED | created=2026-12-06 01:48:19 | virtual=2026-12-06 01:47:39
+  incident_id=2 | sev=1 | status=ASSIGNED | created=2026-12-06 01:48:24 | virtual=2026-12-06 01:47:44
+  incident_id=3 | sev=1 | status=ASSIGNED | created=2026-12-06 01:48:29 | virtual=2026-12-06 01:47:49
+  incident_id=4 | sev=1 | status=ASSIGNED | created=2026-12-06 01:48:34 | virtual=2026-12-06 01:47:54
+  incident_id=5 | sev=1 | status=ASSIGNED | created=2026-12-06 01:48:39 | virtual=2026-12-06 01:47:59
+  incident_id=6 | sev=5 | status=PENDING | created=2026-12-06 01:58:09 | virtual=2026-12-06 01:54:49
+  incident_id=7 | sev=5 | status=PENDING | created=2026-12-06 01:58:09 | virtual=2026-12-06 01:54:49
+  incident_id=8 | sev=5 | status=PENDING | created=2026-12-06 01:58:09 | virtual=2026-12-06 01:54:49
+  incident_id=9 | sev=5 | status=PENDING | created=2026-12-06 01:58:09 | virtual=2026-12-06 01:54:49
+  incident_id=10 | sev=5 | status=PENDING | created=2026-12-06 01:58:09 | virtual=2026-12-06 01:54:49
+
+============================================================================
+OVERALL RESULT: PASS - Zero double assignments & full state consistency!
+============================================================================

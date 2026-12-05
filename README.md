@@ -21,12 +21,16 @@ This repository contains the **MySQL 8 database layer** (schema, triggers, store
 Execute the SQL scripts against MySQL 8 in this exact order:
 
 ```powershell
-mysql -u root -p < Rapid_Dispatch_System_creation_schema.sql
-mysql -u root -p < "DB_Triggers_&_Procedures\Integrity_Validation_Triggers.sql"
-mysql -u root -p < "DB_Triggers_&_Procedures\Dispatch_Next_Incident_Procedure.sql"
-mysql -u root -p < rapid_dispatch_seed-v2.sql
-mysql -u root -p < sql\05_fixes.sql
+$MYSQL = "C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe"
+$env:MYSQL_PWD = "YOUR_MYSQL_PASSWORD"
+
+Get-Content Rapid_Dispatch_System_creation_schema.sql -Raw | & $MYSQL -u root
+Get-Content "DB_Triggers_&_Procedures\Integrity_Validation_Triggers.sql" -Raw | & $MYSQL -u root
+Get-Content rapid_dispatch_seed-v2.sql -Raw | & $MYSQL -u root
+Get-Content sql\05_fixes.sql -Raw | & $MYSQL -u root
 ```
+
+> **Note on `DB_Triggers_&_Procedures/Dispatch_Next_Incident_Procedure.sql`:** The original procedure file contains `---` / `----` comments (missing a space after `--`), which MySQL Workbench strips automatically but `mysql` CLI rejects with `ERROR 1064`. `sql/05_fixes.sql` recreates `sp_dispatch_next_incident()` cleanly with valid MySQL comment syntax and return values without modifying any original SQL file.
 
 ### Seeded Accounts Ready After `sql/05_fixes.sql`
 | Role | Email | Password |
