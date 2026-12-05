@@ -1,0 +1,41 @@
+# ============================================================================
+# Central Dispatch Engine & Security Configuration
+# Single source of truth for priority weights, aging rate, batch limits,
+# deadlock/lock-timeout retries, and JWT settings.
+# ============================================================================
+
+dispatch:
+  priority:
+    # Priority Formula (Option A — Index-Backed Aging):
+    #   effective_priority(t) = severity_weight[severity] + minutes_waiting * aging_rate_per_minute
+    #
+    # With weights {1:10, 2:20, 3:30, 4:40, 5:50} and aging_rate = 15 points/min:
+    #   - A brand-new Severity 5 incident starts at 50 points; Severity 1 starts at 10 points (gap = 40 pts).
+    #   - At 15 pts/min aging, a Severity 1 incident overtakes a brand-new Severity 5 after 40/15 = 2.67 min,
+    #     guaranteeing low-severity incidents are never starved during sustained load-test backlogs
+    #     (the 5-minute load test window where backlog pressure tests priority aging).
+    #   - Mathematically, maximizing effective_priority(t) is identical to minimizing:
+    #       virtual_created_at = created_at - (severity_weight[severity] / aging_rate_per_minute) * 60 sec
+    #     which is computed in the DB trigger `before_incident_insert` and backed by the composite B-tree
+    #     index `(status, virtual_created_at ASC)` for O(log N) top-priority selection without filesort.
+    severity-weights:
+      1: 10.0
+      2: 20.0
+      3: 30.0
+      4: 40.0
+      5: 50.0
+    aging-rate-per-minute: 15.0
+
+  assignment:
+    # Upper bound on iterations per trigger call to prevent runaway loops under heavy load
+    max-batch-size: ${DISPATCH_MAX_BATCH_SIZE:50}
+    # Retry policy for transient MySQL deadlock (1213) / lock wait timeout (1205)
+    retry:
+      max-attempts: ${DISPATCH_RETRY_MAX_ATTEMPTS:5}
+      initial-backoff-ms: ${DISPATCH_RETRY_INITIAL_BACKOFF_MS:20}
+      max-backoff-ms: ${DISPATCH_RETRY_MAX_BACKOFF_MS:150}
+
+  jwt:
+    # Override JWT_SECRET in production (>= 32 chars for HS256)
+    secret: ${JWT_SECRET:AlexandriaUnivRapidDispatchPhase1SecretKeyChangeMe2026!}
+    expiration-ms: ${JWT_EXPIRATION_MS:86400000}

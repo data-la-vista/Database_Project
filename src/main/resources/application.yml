@@ -1,0 +1,36 @@
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: rapid-response-dispatch
+  config:
+    import: classpath:dispatch-config.yml
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3306/Rapid_Dispatch_System?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&rewriteBatchedStatements=true}
+    username: ${DB_USER:root}
+    password: ${DB_PASSWORD:}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      pool-name: DispatchHikariPool
+      maximum-pool-size: ${DB_POOL_SIZE:50}
+      minimum-idle: ${DB_POOL_MIN_IDLE:10}
+      connection-timeout: 15000
+      idle-timeout: 300000
+      max-lifetime: 1200000
+      # Keep auto-commit true by default so sp_dispatch_next_incident() can run its own
+      # SET TRANSACTION ISOLATION LEVEL + START TRANSACTION cleanly.
+      auto-commit: true
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: method
+    tags-sorter: alpha
+
+logging:
+  level:
+    com.alexu.dispatch: INFO
+    org.springframework.jdbc.core: WARN
