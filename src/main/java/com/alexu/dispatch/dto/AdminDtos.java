@@ -1,0 +1,61 @@
+package com.alexu.dispatch.dto;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+
+public final class AdminDtos {
+
+    private AdminDtos() {
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record AdminOperatorView(
+            long operatorId,
+            String fullName,
+            String email,
+            String status,
+            Double latitude,
+            Double longitude,
+            LocalDateTime locationRecordedAt,
+            Long activeAssignmentId,
+            Long activeIncidentId
+    ) {
+    }
+
+    public record AdminStatsResponse(
+            long totalIncidents,
+            Map<String, Long> incidentsByStatus,
+            long totalOperators,
+            Map<String, Long> operatorsByStatus,
+            long activeAssignments,
+            Double averageWaitTimeSeconds,
+            Double pendingAverageWaitSeconds
+    ) {
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record DispatchAttemptResult(
+            boolean assigned,
+            String dispatchStatus,
+            Long assignmentId,
+            Long incidentId,
+            Long operatorId
+    ) {
+        public static DispatchAttemptResult assigned(long assignmentId, long incidentId, long operatorId) {
+            return new DispatchAttemptResult(true, "ASSIGNED", assignmentId, incidentId, operatorId);
+        }
+
+        public static DispatchAttemptResult none(String dispatchStatus, Long incidentId) {
+            return new DispatchAttemptResult(false, dispatchStatus, null, incidentId, null);
+        }
+    }
+
+    public record BatchDispatchResponse(
+            int assignedCount,
+            List<DispatchAttemptResult> assignments
+    ) {
+    }
+}
