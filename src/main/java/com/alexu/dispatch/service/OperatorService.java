@@ -1,6 +1,7 @@
 package com.alexu.dispatch.service;
 
 import com.alexu.dispatch.config.DispatchProperties;
+import com.alexu.dispatch.dto.IncidentDtos;
 import com.alexu.dispatch.dto.OperatorDtos;
 import com.alexu.dispatch.exception.BadRequestException;
 import com.alexu.dispatch.exception.ConflictException;
@@ -9,12 +10,17 @@ import com.alexu.dispatch.exception.NotFoundException;
 import com.alexu.dispatch.repository.AssignmentRepository;
 import com.alexu.dispatch.repository.IncidentRepository;
 import com.alexu.dispatch.repository.OperatorRepository;
+import com.alexu.dispatch.websockets.event.IncidentUpdatedEvent;
+import com.alexu.dispatch.websockets.event.OperatorLocationEvent;
+import com.alexu.dispatch.websockets.event.OperatorStatusEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 
 @Service
 public class OperatorService {
@@ -27,6 +33,7 @@ public class OperatorService {
     private final AssignmentService assignmentService;
     private final DispatchProperties properties;
     private final List<AssignmentListener> listeners;
+    private final ApplicationEventPublisher eventPublisher;
 
     public OperatorService(
             OperatorRepository operatorRepository,
@@ -34,7 +41,8 @@ public class OperatorService {
             IncidentRepository incidentRepository,
             AssignmentService assignmentService,
             DispatchProperties properties,
-            List<AssignmentListener> listeners
+            List<AssignmentListener> listeners,
+            ApplicationEventPublisher eventPublisher
     ) {
         this.operatorRepository = operatorRepository;
         this.assignmentRepository = assignmentRepository;
@@ -42,21 +50,27 @@ public class OperatorService {
         this.assignmentService = assignmentService;
         this.properties = properties;
         this.listeners = listeners;
+        this.eventPublisher = eventPublisher;
     }
 
     public OperatorDtos.DutyStatusResponse goOnDuty(long operatorId, OperatorDtos.DutyOnRequest req) {
-        String currentStatus = operatorRepository.findStatusById(operatorId)
-                .orElseThrow(() -> new NotFoundException("Operator " + operatorId + " not found."));
+        Optional<String> currentStatusOpt = operatorRepository.findStatusById(operatorId);
+        if (currentStatusOpt.isEmpty()) {
+            throw new NotFoundException("Operator " + operatorId + " not found.");
+        }
+        String currentStatus = currentStatusOpt.get();
 
         if ("BUSY".equals(currentStatus)) {
             throw new ConflictException("Operator is currently BUSY on an active assignment.");
         }
 
+        boolean locationUpdated = false;
         if (req != null && (req.latitude() != null || req.longitude() != null)) {
             if (req.latitude() == null || req.longitude() == null) {
                 throw new BadRequestException("Both latitude and longitude must be provided together.");
             }
             operatorRepository.upsertLocation(operatorId, req.latitude(), req.longitude());
+            locationUpdated = true;
         }
 
         operatorRepository.updateStatus(operatorId, "AVAILABLE");
@@ -65,6 +79,16 @@ public class OperatorService {
         int assigned = assignmentService.assignUntilExhausted().size();
 
         String updatedStatus = operatorRepository.findStatusById(operatorId).orElse("AVAILABLE");
+        eventPublisher.publishEvent(new OperatorStatusEvent(operatorId, true, updatedStatus));
+        if (locationUpdated) {
+            eventPublisher.publishEvent(new OperatorLocationEvent(
+                    operatorId,
+                    req.latitude(),
+                    req.longitude(),
+                    updatedStatus
+            ));
+        }
+
         return new OperatorDtos.DutyStatusResponse(operatorId, updatedStatus, assigned);
     }
 
@@ -79,6 +103,7 @@ public class OperatorService {
         if (updated == 0) {
             throw new NotFoundException("Operator " + operatorId + " not found.");
         }
+        eventPublisher.publishEvent(new OperatorStatusEvent(operatorId, false, "OFF_DUTY"));
         return new OperatorDtos.DutyStatusResponse(operatorId, "OFF_DUTY", 0);
     }
 
@@ -87,6 +112,14 @@ public class OperatorService {
      */
     public OperatorDtos.LocationUpdateResponse updateLocation(long operatorId, OperatorDtos.LocationUpdateRequest req) {
         operatorRepository.upsertLocation(operatorId, req.latitude(), req.longitude());
+        Optional<String> statusOpt = operatorRepository.findStatusById(operatorId);
+        String status = statusOpt.isPresent() ? statusOpt.get() : null;
+        eventPublisher.publishEvent(new OperatorLocationEvent(
+                operatorId,
+                req.latitude(),
+                req.longitude(),
+                status
+        ));
         return new OperatorDtos.LocationUpdateResponse(operatorId, req.latitude(), req.longitude(), "Location updated");
     }
 
@@ -96,8 +129,12 @@ public class OperatorService {
     }
 
     public OperatorDtos.AssignmentActionResponse markArrived(long assignmentId, long operatorId) {
-        AssignmentRepository.AssignmentLifecycleRow row = assignmentRepository.findForLifecycleAction(assignmentId)
-                .orElseThrow(() -> new NotFoundException("Assignment " + assignmentId + " not found."));
+        Optional<AssignmentRepository.AssignmentLifecycleRow> rowOpt =
+                assignmentRepository.findForLifecycleAction(assignmentId);
+        if (rowOpt.isEmpty()) {
+            throw new NotFoundException("Assignment " + assignmentId + " not found.");
+        }
+        AssignmentRepository.AssignmentLifecycleRow row = rowOpt.get();
 
         if (row.operatorId() != operatorId) {
             throw new ForbiddenException("Assignment " + assignmentId + " does not belong to this operator.");
@@ -110,6 +147,7 @@ public class OperatorService {
         // Database triggers enforce ASSIGNED -> ARRIVED and set incident_assignment.arrived_at = NOW()
         incidentRepository.updateStatus(row.incidentId(), "ARRIVED");
         notifyArrived(row.assignmentId(), row.incidentId(), operatorId);
+        publishIncidentUpdated(row.incidentId(), operatorId, "ARRIVED");
 
         return new OperatorDtos.AssignmentActionResponse(
                 row.assignmentId(),
@@ -122,8 +160,12 @@ public class OperatorService {
     }
 
     public OperatorDtos.AssignmentActionResponse markResolved(long assignmentId, long operatorId) {
-        AssignmentRepository.AssignmentLifecycleRow row = assignmentRepository.findForLifecycleAction(assignmentId)
-                .orElseThrow(() -> new NotFoundException("Assignment " + assignmentId + " not found."));
+        Optional<AssignmentRepository.AssignmentLifecycleRow> rowOpt =
+                assignmentRepository.findForLifecycleAction(assignmentId);
+        if (rowOpt.isEmpty()) {
+            throw new NotFoundException("Assignment " + assignmentId + " not found.");
+        }
+        AssignmentRepository.AssignmentLifecycleRow row = rowOpt.get();
 
         if (row.operatorId() != operatorId) {
             throw new ForbiddenException("Assignment " + assignmentId + " does not belong to this operator.");
@@ -137,10 +179,16 @@ public class OperatorService {
         // clear active_incident_id/active_operator_id = NULL, and free operator -> AVAILABLE.
         incidentRepository.updateStatus(row.incidentId(), "RESOLVED");
         notifyResolved(row.assignmentId(), row.incidentId(), operatorId);
+        publishIncidentUpdated(row.incidentId(), operatorId, "RESOLVED");
 
         // Immediately attempt to assign waiting incidents to the newly freed operator
         int nextAssigned = assignmentService.assignUntilExhausted().size();
         String opStatus = operatorRepository.findStatusById(operatorId).orElse("AVAILABLE");
+        eventPublisher.publishEvent(new OperatorStatusEvent(
+                operatorId,
+                !"OFF_DUTY".equals(opStatus),
+                opStatus
+        ));
 
         return new OperatorDtos.AssignmentActionResponse(
                 row.assignmentId(),
@@ -150,6 +198,23 @@ public class OperatorService {
                 opStatus,
                 nextAssigned
         );
+    }
+
+    private void publishIncidentUpdated(long incidentId, Long operatorUserId, String status) {
+        Optional<IncidentDtos.IncidentResponse> incidentOpt =
+                incidentRepository.findById(incidentId, properties.getPriority());
+        if (incidentOpt.isPresent()) {
+            IncidentDtos.IncidentResponse incident = incidentOpt.get();
+            eventPublisher.publishEvent(new IncidentUpdatedEvent(
+                    incident.incidentId(),
+                    incident.citizenId(),
+                    operatorUserId,
+                    status,
+                    incident.latitude(),
+                    incident.longitude(),
+                    incident.severity()
+            ));
+        }
     }
 
     private void notifyArrived(long assignmentId, long incidentId, long operatorId) {
