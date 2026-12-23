@@ -7,7 +7,6 @@ from sklearn.neighbors import BallTree
 import numpy as np
 from numpy.typing import NDArray
 
-GRAPH_PATH = Path(__file__).parent / "graph" / "alexandria_graph.graphml"
 CENTER = (31.201760, 29.915820)
 OPERATING_RADIUS = 1000
 BOUNDING_RADIUS = 1500
@@ -144,7 +143,6 @@ class GraphEncapsulation:
         if not available:
             raise RuntimeError("No available nodes in operating radius")
         node_id = int(np.random.choice(available))
-        self._busy_ids.add(node_id)
         return node_id
 
     def remove_busy_node(self, node_id: int):
@@ -162,6 +160,6 @@ class GraphEncapsulation:
         route_line = self.get_linestring_from_route(route)
         return self.interpolate_route(route_line, speed_meters=step_meters)
 
-
-if __name__ == "__main__":
-    grap = GraphEncapsulation(path=GRAPH_PATH)
+    def get_operator_point(self):
+        lat, lon = self.get_coords(np.random.choice(self._inner_nodes, size=1)[0])
+        return lat, lon
