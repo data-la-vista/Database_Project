@@ -10,6 +10,7 @@ import com.alexu.dispatch.repository.IncidentRepository;
 import com.alexu.dispatch.service.AssignmentListener;
 import com.alexu.dispatch.service.AssignmentService;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
@@ -70,7 +71,9 @@ class DispatchUnitTests {
             }
         };
 
-        AssignmentService service = new AssignmentService(repo, props, List.of(listener));
+        IncidentRepository incidentRepo = mock(IncidentRepository.class);
+        ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
+        AssignmentService service = new AssignmentService(repo, incidentRepo, props, List.of(listener), eventPublisher);
         AdminDtos.DispatchAttemptResult result = service.assignNext();
 
         assertThat(result.assigned()).isTrue();
@@ -93,7 +96,9 @@ class DispatchUnitTests {
                 AdminDtos.DispatchAttemptResult.assigned(4L, 4L, 104L)
         );
 
-        AssignmentService service = new AssignmentService(repo, props, List.of());
+        IncidentRepository incidentRepo = mock(IncidentRepository.class);
+        ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
+        AssignmentService service = new AssignmentService(repo, incidentRepo, props, List.of(), eventPublisher);
         List<AdminDtos.DispatchAttemptResult> matches = service.assignUntilExhausted();
 
         assertThat(matches).hasSize(3);
