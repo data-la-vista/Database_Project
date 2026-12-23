@@ -17,7 +17,7 @@ object AppConfig {
      * - Android emulator -> http://10.0.2.2:8080
      * - Physical phone   -> http://<YOUR_LAPTOP_LAN_IP>:8080
      */
-    val apiBaseUrl: String = BuildConfig.API_BASE_URL
+    var apiBaseUrl: String = BuildConfig.API_BASE_URL
 
     /**
      * WebSocket endpoint. Token is appended as `?token=<JWT>` by [WsClient].
