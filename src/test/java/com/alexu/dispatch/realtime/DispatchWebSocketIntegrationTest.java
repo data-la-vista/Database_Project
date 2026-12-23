@@ -5,6 +5,7 @@ import com.alexu.dispatch.auth.Role;
 import com.alexu.dispatch.repository.AssignmentRepository;
 import com.alexu.dispatch.repository.IncidentRepository;
 import com.alexu.dispatch.repository.OperatorRepository;
+import com.alexu.dispatch.repository.StatsRepository;
 import com.alexu.dispatch.repository.UserRepository;
 import com.alexu.dispatch.websockets.WebSocketSessionRegistry;
 import com.alexu.dispatch.websockets.event.AssignmentCreatedEvent;
@@ -65,6 +66,9 @@ class DispatchWebSocketIntegrationTest {
 
     @MockitoBean
     private OperatorRepository operatorRepository;
+
+    @MockitoBean
+    private StatsRepository statsRepository;
 
     @MockitoBean
     private UserRepository userRepository;

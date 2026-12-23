@@ -213,10 +213,24 @@ class WebSecurityAndControllerTests {
 
     @Test
     void adminEndpointsWorkWithAdminToken() throws Exception {
-        when(adminService.getStats()).thenReturn(new AdminDtos.AdminStatsResponse(
+        var responseTime = new AdminDtos.ResponseTimeStats(
+                10L, 48.5, 20L, 95L,
+                20L, 12.5, 1L, 40L,
+                8L, 52.0, 22L, 99L
+        );
+        var bySeverity = List.of(
+                new AdminDtos.SeverityResponseTimeStats(5, 30L, 10L, 35.0, 20L, 60L, 5.0)
+        );
+        var perHour = List.of(
+                new AdminDtos.IncidentsPerHourPoint("2026-12-23 16:00:00", 100L, 80L, 20L, 0L, 0L, 35L)
+        );
+        var utilization = new AdminDtos.UnitUtilizationStats(20L, 0L, 0L, 20L, 20L, 20L, 100.0, 100.0);
+
+        when(adminService.getStats(24)).thenReturn(new AdminDtos.AdminStatsResponse(
                 100L, Map.of("PENDING", 80L, "ASSIGNED", 20L, "ARRIVED", 0L, "RESOLVED", 0L),
                 20L, Map.of("OFF_DUTY", 0L, "AVAILABLE", 0L, "BUSY", 20L),
-                20L, 12.5, 45.0
+                20L, 12.5, 45.0,
+                100L, responseTime, bySeverity, perHour, utilization
         ));
         when(adminService.runSingleAssignment()).thenReturn(AdminDtos.DispatchAttemptResult.assigned(1L, 10L, 21L));
         when(authService.login(any())).thenReturn(new AuthDtos.AuthResponse(
@@ -226,7 +240,11 @@ class WebSecurityAndControllerTests {
         mockMvc.perform(get("/api/admin/stats")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.activeAssignments").value(20));
+                .andExpect(jsonPath("$.activeAssignments").value(20))
+                .andExpect(jsonPath("$.responseTime.avgResponseTimeSec").value(48.5))
+                .andExpect(jsonPath("$.unitUtilization.utilizationPctOnDuty").value(100.0))
+                .andExpect(jsonPath("$.incidentsPerHour[0].totalIncidents").value(100))
+                .andExpect(jsonPath("$.responseTimeBySeverity[0].severity").value(5));
 
         mockMvc.perform(post("/api/admin/assign/run")
                         .header("Authorization", "Bearer " + adminToken))

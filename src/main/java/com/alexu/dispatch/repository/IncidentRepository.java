@@ -1,7 +1,6 @@
 package com.alexu.dispatch.repository;
 
 import com.alexu.dispatch.config.DispatchProperties;
-import com.alexu.dispatch.dto.AdminDtos;
 import com.alexu.dispatch.dto.IncidentDtos;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -14,7 +13,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -140,62 +138,6 @@ public class IncidentRepository {
     public int updateStatus(long incidentId, String newStatus) {
         String sql = "UPDATE incident SET status = :status WHERE incident_id = :incidentId";
         return jdbc.update(sql, Map.of("status", newStatus, "incidentId", incidentId));
-    }
-
-    public AdminDtos.AdminStatsResponse getAdminStats() {
-        Map<String, Long> incidentsByStatus = new LinkedHashMap<>();
-        incidentsByStatus.put("PENDING", 0L);
-        incidentsByStatus.put("ASSIGNED", 0L);
-        incidentsByStatus.put("ARRIVED", 0L);
-        incidentsByStatus.put("RESOLVED", 0L);
-
-        jdbc.query("SELECT status, COUNT(*) AS cnt FROM incident GROUP BY status", rs -> {
-            incidentsByStatus.put(rs.getString("status"), rs.getLong("cnt"));
-        });
-        long totalIncidents = incidentsByStatus.values().stream().mapToLong(Long::longValue).sum();
-
-        Map<String, Long> operatorsByStatus = new LinkedHashMap<>();
-        operatorsByStatus.put("OFF_DUTY", 0L);
-        operatorsByStatus.put("AVAILABLE", 0L);
-        operatorsByStatus.put("BUSY", 0L);
-
-        jdbc.query("SELECT status, COUNT(*) AS cnt FROM operator GROUP BY status", rs -> {
-            operatorsByStatus.put(rs.getString("status"), rs.getLong("cnt"));
-        });
-        long totalOperators = operatorsByStatus.values().stream().mapToLong(Long::longValue).sum();
-
-        Long activeAssignments = jdbc.getJdbcTemplate().queryForObject(
-                "SELECT COUNT(*) FROM incident_assignment WHERE active_operator_id IS NOT NULL",
-                Long.class
-        );
-
-        Double avgWaitSeconds = jdbc.getJdbcTemplate().queryForObject(
-                """
-                SELECT ROUND(AVG(GREATEST(TIMESTAMPDIFF(SECOND, i.created_at, ia.assigned_at), 0)), 2)
-                  FROM incident i
-                  JOIN incident_assignment ia ON ia.incident_id = i.incident_id
-                """,
-                Double.class
-        );
-
-        Double pendingAvgWaitSeconds = jdbc.getJdbcTemplate().queryForObject(
-                """
-                SELECT ROUND(AVG(GREATEST(TIMESTAMPDIFF(SECOND, created_at, NOW()), 0)), 2)
-                  FROM incident
-                 WHERE status = 'PENDING'
-                """,
-                Double.class
-        );
-
-        return new AdminDtos.AdminStatsResponse(
-                totalIncidents,
-                incidentsByStatus,
-                totalOperators,
-                operatorsByStatus,
-                activeAssignments != null ? activeAssignments : 0L,
-                avgWaitSeconds,
-                pendingAvgWaitSeconds
-        );
     }
 
     public static MapSqlParameterSource priorityParams(DispatchProperties.Priority priority) {

@@ -38,9 +38,11 @@ public class AdminController {
     }
 
     @GetMapping("/stats")
-    @Operation(summary = "Phase 1 summary statistics: counts by status and average wait times")
-    public ResponseEntity<AdminDtos.AdminStatsResponse> getStats() {
-        return ResponseEntity.ok(adminService.getStats());
+    @Operation(summary = "Phase 2 SQL-view statistics: avg/min/max response time, incidents per hour, and unit utilization")
+    public ResponseEntity<AdminDtos.AdminStatsResponse> getStats(
+            @RequestParam(name = "hours", defaultValue = "24") int hours
+    ) {
+        return ResponseEntity.ok(adminService.getStats(hours));
     }
 
     @PostMapping("/assign/run")

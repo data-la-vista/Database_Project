@@ -25,6 +25,56 @@ public final class AdminDtos {
     ) {
     }
 
+    public record ResponseTimeStats(
+            long arrivedCount,
+            Double avgResponseTimeSec,
+            Long minResponseTimeSec,
+            Long maxResponseTimeSec,
+            long assignedCount,
+            Double avgDispatchWaitSec,
+            Long minDispatchWaitSec,
+            Long maxDispatchWaitSec,
+            long resolvedCount,
+            Double avgResolutionTimeSec,
+            Long minResolutionTimeSec,
+            Long maxResolutionTimeSec
+    ) {
+    }
+
+    public record SeverityResponseTimeStats(
+            int severity,
+            long totalIncidents,
+            long arrivedCount,
+            Double avgResponseTimeSec,
+            Long minResponseTimeSec,
+            Long maxResponseTimeSec,
+            Double avgDispatchWaitSec
+    ) {
+    }
+
+    public record IncidentsPerHourPoint(
+            String hourBucket,
+            long totalIncidents,
+            long pendingCount,
+            long assignedCount,
+            long arrivedCount,
+            long resolvedCount,
+            long highSeverityCount
+    ) {
+    }
+
+    public record UnitUtilizationStats(
+            long totalOperators,
+            long offDutyOperators,
+            long availableOperators,
+            long busyOperators,
+            long onDutyOperators,
+            long activeAssignments,
+            double utilizationPctOnDuty,
+            double utilizationPctTotal
+    ) {
+    }
+
     public record AdminStatsResponse(
             long totalIncidents,
             Map<String, Long> incidentsByStatus,
@@ -32,7 +82,12 @@ public final class AdminDtos {
             Map<String, Long> operatorsByStatus,
             long activeAssignments,
             Double averageWaitTimeSeconds,
-            Double pendingAverageWaitSeconds
+            Double pendingAverageWaitSeconds,
+            long incidentsLastHour,
+            ResponseTimeStats responseTime,
+            List<SeverityResponseTimeStats> responseTimeBySeverity,
+            List<IncidentsPerHourPoint> incidentsPerHour,
+            UnitUtilizationStats unitUtilization
     ) {
     }
 

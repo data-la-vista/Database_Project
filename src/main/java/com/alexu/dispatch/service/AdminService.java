@@ -5,6 +5,7 @@ import com.alexu.dispatch.dto.AdminDtos;
 import com.alexu.dispatch.dto.IncidentDtos;
 import com.alexu.dispatch.repository.IncidentRepository;
 import com.alexu.dispatch.repository.OperatorRepository;
+import com.alexu.dispatch.repository.StatsRepository;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -14,17 +15,20 @@ public class AdminService {
 
     private final IncidentRepository incidentRepository;
     private final OperatorRepository operatorRepository;
+    private final StatsRepository statsRepository;
     private final AssignmentService assignmentService;
     private final DispatchProperties properties;
 
     public AdminService(
             IncidentRepository incidentRepository,
             OperatorRepository operatorRepository,
+            StatsRepository statsRepository,
             AssignmentService assignmentService,
             DispatchProperties properties
     ) {
         this.incidentRepository = incidentRepository;
         this.operatorRepository = operatorRepository;
+        this.statsRepository = statsRepository;
         this.assignmentService = assignmentService;
         this.properties = properties;
     }
@@ -37,8 +41,8 @@ public class AdminService {
         return operatorRepository.findAllForAdmin();
     }
 
-    public AdminDtos.AdminStatsResponse getStats() {
-        return incidentRepository.getAdminStats();
+    public AdminDtos.AdminStatsResponse getStats(int hours) {
+        return statsRepository.fetchAdminStats(hours);
     }
 
     public AdminDtos.DispatchAttemptResult runSingleAssignment() {
