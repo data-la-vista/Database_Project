@@ -31,7 +31,7 @@ import com.example.dispatch_mobile.screens.auth.AuthScreen
 import com.example.dispatch_mobile.screens.citizen.LiveTrackerScreen
 import com.example.dispatch_mobile.screens.citizen.MyReportsScreen
 import com.example.dispatch_mobile.screens.citizen.ReportEmergencyScreen
-import com.example.dispatch_mobile.screens.operator.OperatorPlaceholderScreen
+import com.example.dispatch_mobile.screens.operator.OperatorScreen
 import com.example.dispatch_mobile.services.AppServices
 import com.example.dispatch_mobile.theme.ObsidianColors
 import com.example.dispatch_mobile.theme.ObsidianText
@@ -124,7 +124,7 @@ fun DispatchApp(services: AppServices) {
                 }
             }
 
-            UserRole.OPERATOR -> OperatorPlaceholderScreen(
+            UserRole.OPERATOR -> OperatorScreen(
                 services = services,
                 user = activeSession.user,
             )

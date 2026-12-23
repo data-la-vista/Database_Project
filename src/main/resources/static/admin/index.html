@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Alexandria Dispatch — Admin Live Map</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+  <link rel="stylesheet" href="/admin/styles.css" />
+</head>
+<body>
+  <!-- Admin Login Overlay -->
+  <div id="login-overlay" class="login-overlay">
+    <form id="login-form" class="login-card">
+      <div class="accent-bar"></div>
+      <div class="eyebrow">ALEXANDRIA UNIVERSITY • PHASE 2</div>
+      <h1>Admin Dispatch Console</h1>
+      <p class="muted">Sign in with a seeded <code>ADMIN</code> account to connect to the live WebSocket city map and SQL analytics.</p>
+
+      <label for="email-input">Admin Email</label>
+      <input id="email-input" type="email" required value="zaid.brown.1@dispatch.cascadia.gov" autocomplete="username" />
+
+      <label for="password-input">Password</label>
+      <input id="password-input" type="password" required value="Admin@1234" autocomplete="current-password" />
+
+      <div id="login-error" class="error-box hidden"></div>
+
+      <button id="login-btn" type="submit" class="btn-primary">Sign In & Connect Live</button>
+    </form>
+  </div>
+
+  <!-- Main Command Layout -->
+  <div id="app-shell" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="brand-dot"></span>
+        <div>
+          <div class="brand-title">RAPID DISPATCH • ADMIN LIVE MAP</div>
+          <div id="admin-identity" class="brand-sub">Alexandria 2×2 km Sector</div>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <div id="ws-badge" class="ws-badge ws-disconnected">
+          <span class="ws-dot"></span>
+          <span id="ws-status-text">DISCONNECTED</span>
+        </div>
+
+        <label class="toggle-chip"><input type="checkbox" id="toggle-operators" checked /> Units</label>
+        <label class="toggle-chip"><input type="checkbox" id="toggle-incidents" checked /> Incidents</label>
+        <label class="toggle-chip"><input type="checkbox" id="toggle-lines" checked /> Links</label>
+        <label class="toggle-chip"><input type="checkbox" id="toggle-resolved" /> Resolved</label>
+
+        <button id="btn-tile-mode" class="btn-ghost" title="Switch map tiles">Dark Map</button>
+        <button id="btn-dispatch" class="btn-accent" title="Trigger POST /api/admin/assign/run">Run Dispatch</button>
+        <button id="btn-refresh" class="btn-ghost" title="Re-hydrate from REST">Refresh</button>
+        <button id="btn-logout" class="btn-ghost">Sign Out</button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section class="map-pane">
+        <div id="map"></div>
+        <div class="map-legend">
+          <div class="legend-group">
+            <span class="legend-title">UNITS</span>
+            <span><i class="dot dot-avail"></i>Available</span>
+            <span><i class="dot dot-busy"></i>Busy</span>
+            <span><i class="dot dot-off"></i>Off Duty</span>
+          </div>
+          <div class="legend-group">
+            <span class="legend-title">SEVERITY</span>
+            <span><i class="dot dot-s5"></i>S5</span>
+            <span><i class="dot dot-s4"></i>S4</span>
+            <span><i class="dot dot-s3"></i>S3</span>
+            <span><i class="dot dot-s2"></i>S2</span>
+            <span><i class="dot dot-s1"></i>S1</span>
+          </div>
+          <div id="last-sync-label" class="legend-sync">Sync: --</div>
+        </div>
+      </section>
+
+      <aside class="sidebar">
+        <!-- Fleet & Queue Snapshot -->
+        <section class="panel">
+          <div class="panel-header">
+            <span>LIVE QUEUE & FLEET</span>
+            <span id="active-assignments-pill" class="mono-pill">0 ACTIVE</span>
+          </div>
+          <div class="kpi-grid kpi-4">
+            <div class="kpi-card">
+              <div class="kpi-label">PENDING</div>
+              <div id="kpi-pending" class="kpi-value val-warn">0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">ASSIGNED</div>
+              <div id="kpi-assigned" class="kpi-value val-busy">0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">ARRIVED</div>
+              <div id="kpi-arrived" class="kpi-value val-busy">0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">RESOLVED</div>
+              <div id="kpi-resolved" class="kpi-value val-ok">0</div>
+            </div>
+          </div>
+          <div class="kpi-grid kpi-3" style="margin-top:8px;">
+            <div class="kpi-card">
+              <div class="kpi-label">AVAILABLE</div>
+              <div id="kpi-op-avail" class="kpi-value val-ok">0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">BUSY</div>
+              <div id="kpi-op-busy" class="kpi-value val-busy">0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">OFF DUTY</div>
+              <div id="kpi-op-off" class="kpi-value val-muted">0</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SQL View: Response Time Stats -->
+        <section class="panel">
+          <div class="panel-header">
+            <span>RESPONSE TIME (SQL VIEW)</span>
+            <span id="arrived-sample-pill" class="mono-pill">0 ARRIVED</span>
+          </div>
+          <div class="kpi-grid kpi-3">
+            <div class="kpi-card">
+              <div class="kpi-label">MIN</div>
+              <div id="rt-min" class="kpi-value">--</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">AVG</div>
+              <div id="rt-avg" class="kpi-value val-busy">--</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">MAX</div>
+              <div id="rt-max" class="kpi-value val-warn">--</div>
+            </div>
+          </div>
+          <div class="sub-metric-row">
+            <span>Avg Dispatch Wait: <strong id="rt-dispatch-avg">--</strong></span>
+            <span>Avg Resolve: <strong id="rt-resolve-avg">--</strong></span>
+          </div>
+        </section>
+
+        <!-- SQL View: Unit Utilization -->
+        <section class="panel">
+          <div class="panel-header">
+            <span>UNIT UTILIZATION (SQL VIEW)</span>
+            <span id="util-instant-pill" class="mono-pill">0% ACTIVE</span>
+          </div>
+          <div class="kpi-grid kpi-2">
+            <div class="kpi-card">
+              <div class="kpi-label">ON-DUTY BUSY %</div>
+              <div id="util-instant" class="kpi-value val-ok">0%</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">TIME-BASED AVG %</div>
+              <div id="util-time-avg" class="kpi-value val-busy">0%</div>
+            </div>
+          </div>
+          <div id="top-operators-list" class="compact-list"></div>
+        </section>
+
+        <!-- SQL View: Incidents Per Hour -->
+        <section class="panel">
+          <div class="panel-header">
+            <span>INCIDENTS PER HOUR (SQL VIEW)</span>
+            <span class="mono-pill">24H BUCKETS</span>
+          </div>
+          <div id="hourly-chart" class="hourly-chart">
+            <div class="empty-note">Waiting for data...</div>
+          </div>
+        </section>
+
+        <!-- Real-Time WebSocket Event Feed -->
+        <section class="panel panel-feed">
+          <div class="panel-header">
+            <span>LIVE WEBSOCKET STREAM</span>
+            <span id="event-counter-pill" class="mono-pill">0 EVENTS</span>
+          </div>
+          <div id="event-feed" class="event-feed">
+            <div class="empty-note">Listening on /ws...</div>
+          </div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+  <script src="/admin/app.js"></script>
+</body>
+</html>
