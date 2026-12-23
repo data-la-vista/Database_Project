@@ -43,6 +43,7 @@ class _LiveTrackerScreenState extends State<LiveTrackerScreen> {
   Timer? _tickTimer;
   Timer? _pollTimer;
   StreamSubscription<WsEvent>? _wsSub;
+  DateTime? _lastWsLocationAt;
   bool _hasFittedBounds = false;
   int _pollTicks = 0;
   final RouteService _routeService = RouteService();
@@ -91,6 +92,7 @@ class _LiveTrackerScreenState extends State<LiveTrackerScreen> {
         final lat = event.operatorLatitude;
         final lon = event.operatorLongitude;
         if (lat != null && lon != null && _incident.assignment != null) {
+          _lastWsLocationAt = DateTime.now();
           final current = _incident.assignment!;
           setState(() {
             _incident = _incident.copyWith(
@@ -98,7 +100,7 @@ class _LiveTrackerScreenState extends State<LiveTrackerScreen> {
                 assignmentId: current.assignmentId,
                 operatorId: current.operatorId,
                 operatorName: current.operatorName,
-                operatorStatus: current.operatorStatus,
+                operatorStatus: event.status ?? current.operatorStatus,
                 operatorLatitude: lat,
                 operatorLongitude: lon,
                 assignedAt: current.assignedAt,
@@ -113,7 +115,7 @@ class _LiveTrackerScreenState extends State<LiveTrackerScreen> {
       }
 
       if (sameIncident &&
-          (event.type == WsEvent.incidentAssigned ||
+          (event.isAssignmentEvent ||
               event.type == WsEvent.incidentUpdated ||
               event.type == WsEvent.assignmentCleared)) {
         _refreshFromRest();
@@ -129,13 +131,20 @@ class _LiveTrackerScreenState extends State<LiveTrackerScreen> {
       }
     });
 
-    // Poll every interval without WS, and every 5th interval with it (safety net).
+    // Poll every interval when WS is disconnected or when an assigned operator
+    // isn't receiving live WS location pushes yet (Student 1 currently sends
+    // OPERATOR_LOCATION to admins only). Back off to every 5th tick once live
+    // WS location updates arrive (or while PENDING, since assignment changes push).
     _pollTimer = Timer.periodic(AppConfig.trackerPollInterval, (_) {
       if (!mounted || !_incident.isActive) return;
       _pollTicks++;
-      if (widget.services.wsClient.connectionState.value !=
-          WsConnectionState.connected ||
-          _pollTicks % 5 == 0) {
+      final wsConnected = widget.services.wsClient.connectionState.value ==
+          WsConnectionState.connected;
+      final hasRecentWsLocation = _lastWsLocationAt != null &&
+          DateTime.now().difference(_lastWsLocationAt!).inSeconds < 10;
+      final needsLocationPoll =
+          _incident.assignment != null && !hasRecentWsLocation;
+      if (!wsConnected || needsLocationPoll || _pollTicks % 5 == 0) {
         _refreshFromRest();
       }
     });

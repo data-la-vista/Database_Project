@@ -75,6 +75,52 @@ void main() {
       expect(flat.operatorLongitude, closeTo(29.919, 0.0001));
     });
 
+    test('parses backend WsMessage shapes with payload and *UserId', () {
+      final assigned = WsEvent.tryParse(
+        '{"type":"ASSIGNMENT_CREATED","payload":{"incidentId":1042,"operatorUserId":21,"citizenUserId":1021,"lat":31.2001,"lng":29.9187,"severity":4,"description":"Fire"},"timestamp":"2026-12-23T04:15:00Z"}',
+      );
+      expect(assigned, isNotNull);
+      expect(assigned!.type, WsEvent.assignmentCreated);
+      expect(assigned.isAssignmentEvent, isTrue);
+      expect(assigned.incidentId, 1042);
+      expect(assigned.operatorId, 21);
+      expect(assigned.citizenId, 1021);
+      expect(assigned.operatorLatitude, closeTo(31.2001, 0.0001));
+      expect(assigned.operatorLongitude, closeTo(29.9187, 0.0001));
+      expect(assigned.severity, 4);
+      expect(assigned.description, 'Fire');
+      expect(assigned.timestamp, isNotNull);
+
+      final updated = WsEvent.tryParse(
+        '{"type":"INCIDENT_UPDATED","payload":{"incidentId":1042,"citizenUserId":1021,"operatorUserId":21,"status":"ARRIVED","lat":31.2001,"lng":29.9187,"severity":4},"timestamp":"2026-12-23T04:16:00Z"}',
+      );
+      expect(updated, isNotNull);
+      expect(updated!.type, WsEvent.incidentUpdated);
+      expect(updated.incidentId, 1042);
+      expect(updated.operatorId, 21);
+      expect(updated.citizenId, 1021);
+      expect(updated.status, 'ARRIVED');
+
+      final location = WsEvent.tryParse(
+        '{"type":"OPERATOR_LOCATION","payload":{"operatorUserId":21,"lat":31.2015,"lng":29.9195,"status":"BUSY"},"timestamp":"2026-12-23T04:16:03Z"}',
+      );
+      expect(location, isNotNull);
+      expect(location!.type, WsEvent.operatorLocation);
+      expect(location.operatorId, 21);
+      expect(location.operatorLatitude, closeTo(31.2015, 0.0001));
+      expect(location.operatorLongitude, closeTo(29.9195, 0.0001));
+      expect(location.status, 'BUSY');
+
+      final opStatus = WsEvent.tryParse(
+        '{"type":"OPERATOR_STATUS","payload":{"operatorUserId":21,"onDuty":true,"status":"AVAILABLE"},"timestamp":"2026-12-23T04:14:00Z"}',
+      );
+      expect(opStatus, isNotNull);
+      expect(opStatus!.type, WsEvent.operatorStatus);
+      expect(opStatus.operatorId, 21);
+      expect(opStatus.onDuty, isTrue);
+      expect(opStatus.status, 'AVAILABLE');
+    });
+
     test('returns null on invalid JSON', () {
       expect(WsEvent.tryParse('not-json'), isNull);
     });
