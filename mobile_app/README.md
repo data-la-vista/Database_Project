@@ -1,101 +1,112 @@
-# Alexandria Dispatch — Mobile App (`mobile_app/`)
+# Alexandria Dispatch: Mobile App (`mobile_app/`)
 
-Unified Flutter app (**Citizen + Operator**) built for Phase 2 of the **Smart Emergency Dispatch Optimization System**, implementing **Penpot `Prototype` → Direction C (Matte Obsidian)** with `flutter_map` (OpenStreetMap / CartoDB Dark Matter tiles).
+Android app written in Kotlin, for citizens and operators. Maps use `osmdroid` (OpenStreetMap).
 
-> **Note:** Student 3's **Core Setup + Shared API/WS Client + Auth/Role Routing + Citizen Mobile Screens** are implemented here. Student 4 builds the Operator screens directly inside `lib/screens/operator/` using the shared services below.
+## 1. Prerequisites
 
----
+- Java 21+
+- MySQL 8.0+
+- Android SDK (installed with Android Studio)
+- An Android phone or emulator
 
-## 1. Quick Start
+## 2. Database setup (first time only)
 
-> Android-only app. Run `flutter create --platforms=android .` inside `mobile_app/` once if Android Gradle scaffolding (`android/build.gradle`, `android/app/build.gradle`, etc.) hasn't been generated yet. Make sure `android/app/src/main/AndroidManifest.xml` keeps the included `INTERNET`, location, and cleartext LAN HTTP permissions.
+Run from the **project root**, in this order. The seed file empties the tables, so running it again resets all data.
+
+```bash
+mysql -u root -p < Rapid_Dispatch_System_creation_schema.sql
+mysql -u root -p < "DB_Triggers_&_Procedures/Integrity_Validation_Triggers.sql"
+mysql -u root -p < rapid_dispatch_seed-v2.sql
+mysql -u root -p < sql/05_fixes.sql    # must be last
+```
+
+## 3. Run the server
+
+From the **project root**, in its own terminal:
+
+```bash
+export DB_URL='jdbc:mysql://localhost:3306/Rapid_Dispatch_System?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Africa/Cairo'
+DB_USER=root DB_PASSWORD='YOUR_MYSQL_PASSWORD' sh gradlew bootRun
+```
+
+Wait for `Started DispatchApplication` and leave the terminal open.
+Swagger UI: http://localhost:8080/swagger-ui.html
+
+## 4. Run the app (macOS)
+
+In a second terminal:
 
 ```bash
 cd mobile_app
-flutter pub get
+export ANDROID_HOME="$HOME/Library/Android/sdk"
+export PATH="$PATH:$ANDROID_HOME/platform-tools"
+adb devices    # your device must show as "device"
 ```
 
-### Run against your backend (switch LAN IP without editing code)
+### Real phone
+
+1. Enable **Developer options** (tap Build number 7 times), then turn on **USB debugging**.
+2. Connect with a USB data cable and accept **Allow USB debugging**.
+3. On Xiaomi/POCO, also enable **Install via USB**.
+4. Put the phone and laptop on the **same Wi-Fi**.
 
 ```bash
-# Android Emulator (localhost -> 10.0.2.2)
-flutter run
-
-# Real Phone on same Wi-Fi (replace with your laptop's LAN IP)
-flutter run \
-  --dart-define=API_BASE_URL=http://192.168.1.42:8080 \
-  --dart-define=WS_URL=ws://192.168.1.42:8080/ws
-
-# Optional: switch from CartoDB Dark Matter tiles to standard OSM tiles
-flutter run --dart-define=USE_STANDARD_OSM=true
+IP=$(ipconfig getifaddr en0); echo $IP
+sh gradlew installDebug -PAPI_BASE_URL=http://$IP:8080 -PWS_URL=ws://$IP:8080/ws
+adb shell am start -n com.example.dispatch_mobile/.MainActivity
 ```
 
-### Test Accounts (from `README.md` / `sql/05_fixes.sql`)
-| Role | Email | Password |
-|---|---|---|
-| `CITIZEN` | `ananya.young.1021@gmail.com` | `Admin@1234` |
-| `OPERATOR` | `lily.morgan.21@ops.cascadia.gov` | `Admin@1234` |
+You can unplug after installing. If the laptop's IP changes, run these again.
 
-*(Admin accounts are web-only — mobile login shows a clear web-only notice.)*
+### Emulator
 
----
+Start one from Android Studio's Device Manager, then:
 
-## 2. Folder Structure
-
-```text
-mobile_app/lib/
-├── config/app_config.dart          # API/WS URLs, dart-define flags, Alexandria center, tile URL
-├── theme/obsidian_theme.dart       # Exact Penpot Direction C colors, spacing, radii & typography
-├── utils/formatters.dart           # Coords, MM:SS timers, codes (#1042, OP-21), initials
-├── models/
-│   ├── auth_models.dart            # UserRole, UserSummary, AuthSession, Login/Signup payloads
-│   ├── incident_models.dart        # IncidentStatus, IncidentRecord, AssignedOperatorSummary
-│   ├── operator_models.dart        # Ready-to-use DTOs for Student 4
-│   └── ws_event.dart               # Parsed WS events (wrapped & flat JSON)
-├── services/
-│   ├── token_storage.dart          # flutter_secure_storage JWT + role persistence
-│   ├── api_client.dart             # Single Dio client (Bearer JWT + global 401 redirect)
-│   ├── ws_client.dart              # Single WebSocket client (auto-reconnect + onEvent stream)
-│   ├── auth_service.dart           # Login/Signup/Restore/Logout + sessionNotifier
-│   ├── incident_service.dart       # POST /api/incidents, GET /mine, GET /{id}
-│   ├── operator_service.dart       # Ready-to-use endpoints for Student 4
-│   ├── location_service.dart       # Runtime GPS permission + denied/retry handling
-│   └── app_services.dart           # Shared service container
-├── widgets/
-│   ├── obsidian_widgets.dart       # Primary/Emergency/Secondary buttons, SeverityPicker, Stepper, Toast
-│   └── map_markers.dart            # Thermal Incident dots, Cool Operator chevrons, cased route layer
-├── screens/
-│   ├── auth/auth_screen.dart       # Penpot 07: Auth / Mobile / Login & Signup
-│   ├── citizen/
-│   │   ├── report_emergency_screen.dart   # Penpot 07: Report / Emergency
-│   │   ├── live_tracker_screen.dart       # Penpot 07: Tracker / Live Mission (WS + REST polling fallback)
-│   │   └── my_reports_screen.dart         # Penpot 07: History / My Reports
-│   └── operator/
-│       └── operator_placeholder_screen.dart # Handoff entry screen for Student 4
-└── main.dart                       # Role-based router (CITIZEN / OPERATOR / ADMIN notice)
+```bash
+sh gradlew installDebug
+adb shell am start -n com.example.dispatch_mobile/.MainActivity
 ```
 
----
+### Share an APK (no cable)
 
-## 3. WebSocket Contract (for Student 1 & Student 4)
+```bash
+sh gradlew assembleDebug -PAPI_BASE_URL=http://$IP:8080 -PWS_URL=ws://$IP:8080/ws
+```
 
-- **URL:** `ws://<HOST>:<PORT>/ws?token=<JWT>` (configurable via `--dart-define=WS_URL=...`)
-- **Supported Event Names:** `incident_assigned`, `incident_updated`, `operator_location`, `assignment_cleared`
-- **Accepted Shapes:** Either wrapped (`{"type": "...", "data": {...}}`) or flat (`{"type": "...", "incidentId": 1042, ...}`).
-- **Fallback:** While WS is disconnected, `LiveTrackerScreen` automatically polls `GET /api/incidents/{id}` every 4 seconds (`SYNC` amber indicator vs `LIVE` sage indicator).
+The file is `app/build/outputs/apk/debug/app-debug.apk`. It only works with the server at that IP.
 
----
+## 5. Test accounts
 
-## 4. Handoff Notes for Student 4
+Password for all: `Admin@1234`
 
-Replace `OperatorPlaceholderScreen` in `lib/main.dart` with your Penpot **page 05 (`05 — Operator Mobile`)** screens:
-- `Operator / Standby / On Duty`
-- `Operator / Incident / En Route`
-- `Operator / Incident / On Scene`
-- `Operator / Incident / Chain-Dispatch Handoff`
+| Role | Email |
+|---|---|
+| Citizen | `ananya.young.1021@gmail.com` |
+| Operator | `lily.morgan.21@ops.cascadia.gov` |
 
-Everything you need is already injected via `AppServices`:
-- `services.operatorService` (`goOnDuty`, `goOffDuty`, `updateLocation`, `getMyAssignment`, `markArrived`, `markResolved`)
-- `services.wsClient.onEvent`
-- `services.locationService`
-- `lib/widgets/map_markers.dart` (`IncidentPinMarker`, `OperatorChevronMarker`, `buildCasedRouteLayer`)
+Admin accounts can't use the mobile app.
+
+## 6. Build options
+
+| Flag | Purpose |
+|---|---|
+| `-PAPI_BASE_URL` | REST API address |
+| `-PWS_URL` | WebSocket address |
+| `-PUSE_STANDARD_OSM=true` | Standard map tiles instead of dark ones |
+
+Unit tests: `sh gradlew testDebugUnitTest`
+
+## 7. Live updates
+
+The app uses the WebSocket at `/ws` (**LIVE** badge). If it disconnects, the tracker polls every 4 seconds (**SYNC** badge).
+
+## 8. Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `No connected devices` | Check `adb devices`; try `adb kill-server`, another cable or File transfer mode |
+| `INSTALL_FAILED_USER_RESTRICTED` | Enable **Install via USB** and accept the phone prompt |
+| App can't reach the server | Open `http://<laptop-IP>:8080/swagger-ui.html` in the phone's browser |
+| Wi-Fi blocks the connection | Run `adb reverse tcp:8080 tcp:8080` and build with `localhost` instead of the IP |
+| Port 8080 is busy | Start the server with `SERVER_PORT=8081` and use 8081 in the app URLs |
+ 

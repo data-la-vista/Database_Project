@@ -8,14 +8,14 @@ Citizens report emergencies from a mobile app. The server assigns the best avail
 |---|---|---|
 | Database | root `*.sql`, `sql/`, `DB_Triggers_&_Procedures/` | MySQL 8 (schema, triggers, stored procedure, seed) |
 | Backend | `src/` | Spring Boot 3, raw JDBC + HikariCP (no ORM), JWT |
-| Mobile app | `mobile_app/` | Flutter, `flutter_map` (OpenStreetMap) |
+| Mobile app | `mobile_app/` | Kotlin, Jetpack Compose, `osmdroid` (OpenStreetMap) |
 
 ## 1. Prerequisites
 
 - Java 21+ (Gradle wrapper included)
 - MySQL 8.0+
 - Python 3.10+ with `requests` (only for the concurrency proof)
-- Flutter SDK + Android SDK (for the mobile app); an Android phone with USB debugging, or an emulator
+- Android SDK (for the mobile app); an Android phone with USB debugging, or an emulator
 
 ## 2. Database setup
 
@@ -86,48 +86,39 @@ $env:DB_PASSWORD = "YOUR_MYSQL_PASSWORD"
 ```
 </details>
 
-## 4. Run the mobile app (Flutter)
+## 4. Run the mobile app (Kotlin)
 
 The phone and the laptop running the server must be on the same Wi-Fi network.
 
 ```bash
 cd mobile_app
-flutter pub get
-flutter devices                       # find your device id
+adb devices                           # find your connected device or emulator
 
 IP=$(ipconfig getifaddr en0)          # macOS Wi-Fi (Linux: hostname -I)
 echo $IP                              # must print an address like 192.168.1.23
 
-flutter run -d <device-id> \
-  --dart-define=API_BASE_URL=http://$IP:8080 \
-  --dart-define=WS_URL=ws://$IP:8080/ws
+sh gradlew installDebug \
+  -PAPI_BASE_URL=http://$IP:8080 \
+  -PWS_URL=ws://$IP:8080/ws
+adb shell am start -n com.example.dispatch_mobile/.MainActivity
 ```
 
-- **Android emulator:** run `flutter run` with no flags. The defaults point to `10.0.2.2:8080`, which is the host machine as seen from the emulator.
-- **Chrome (web):** handy for quick UI checks without a phone. The server and Chrome run on the same laptop, so use `localhost`:
-  ```bash
-  flutter run -d chrome \
-    --web-browser-flag "--disable-web-security" \
-    --dart-define=API_BASE_URL=http://localhost:8080 \
-    --dart-define=WS_URL=ws://localhost:8080/ws
-  ```
-  `--disable-web-security` turns off Chrome's cross-origin (CORS) check for this one development window, because the backend does not send CORS headers. Use it only for local development and never browse other sites in that window. `WS_URL` is set too, because its default (`10.0.2.2`) only works in the Android emulator.
+- **Android emulator:** run `sh gradlew installDebug` with no flags. The defaults point to `10.0.2.2:8080`, which is the host machine as seen from the emulator.
 - **The server address is fixed at build time.** If the laptop's IP changes, run the command again with the new `$IP`.
-- **Hot reload:** press `r` in the terminal. Press `R` to restart and `q` to quit. The app stays installed on the phone after you unplug it.
-- **Release build (smoother, no debug banner):**
+- **Release build (smoother):**
   ```bash
-  flutter build apk --release \
-    --dart-define=API_BASE_URL=http://$IP:8080 \
-    --dart-define=WS_URL=ws://$IP:8080/ws
-  flutter install -d <device-id>
+  sh gradlew assembleRelease \
+    -PAPI_BASE_URL=http://$IP:8080 \
+    -PWS_URL=ws://$IP:8080/ws
+  adb -s <device-id> install -r app/build/outputs/apk/release/app-release.apk
   ```
 
-| `--dart-define` | Default | Purpose |
+| Gradle `-P` flag | Default | Purpose |
 |---|---|---|
 | `API_BASE_URL` | `http://10.0.2.2:8080` | REST API address |
 | `WS_URL` | `ws://10.0.2.2:8080/ws` | WebSocket address (token added automatically) |
 | `USE_MOCK_WS` | `false` | Skip the WebSocket and use REST polling only |
-| `USE_STANDARD_OSM` | `false` | Use standard OpenStreetMap tiles instead of the dark theme |
+| `USE_STANDARD_OSM` | `true` | Use standard OpenStreetMap tiles instead of the dark theme |
 
 Live updates use the WebSocket at `/ws` once the backend WebSocket layer is merged. Until then, the citizen tracker falls back to REST polling every 4 seconds. The badge on the tracker shows **LIVE** (WebSocket) or **SYNC** (polling).
 
