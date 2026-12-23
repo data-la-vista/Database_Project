@@ -242,4 +242,27 @@ class WebSecurityAndControllerTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.user.role").value("ADMIN"));
     }
+
+    @Test
+    void adminAnalyticsEndpointRequiresAdminAndReturnsViewMetrics() throws Exception {
+        var analytics = new AdminDtos.AdminAnalyticsResponse(
+                new AdminDtos.ResponseTimeMetrics(20, 15, 10, 1.0, 18.0, 5.5, 12.0, 95.0, 38.4, 25.0, 140.0, 62.0),
+                List.of(new AdminDtos.HourlyIncidentBucket("2026-12-23 22:00:00", 42, 11, 30, 3.45)),
+                new AdminDtos.FleetUtilizationMetrics(20, 16, 12, 4, 4, 75.0, 60.0, 48.25),
+                List.of(new AdminDtos.OperatorUtilizationRow(21L, "Lily Morgan", "BUSY", 5, 4, 1, 600, 1000, 60.0))
+        );
+        when(adminService.getAnalytics()).thenReturn(analytics);
+
+        mockMvc.perform(get("/api/admin/analytics")
+                        .header("Authorization", "Bearer " + citizenToken))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/admin/analytics")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.responseTimes.minResponseTimeSeconds").value(12.0))
+                .andExpect(jsonPath("$.responseTimes.maxResponseTimeSeconds").value(95.0))
+                .andExpect(jsonPath("$.incidentsPerHour[0].incidentCount").value(42))
+                .andExpect(jsonPath("$.fleetUtilization.instantUtilizationPercent").value(75.0));
+    }
 }

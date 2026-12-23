@@ -1,6 +1,9 @@
 package com.example.dispatch_mobile
 
+import com.example.dispatch_mobile.models.ActiveAssignmentResponse
+import com.example.dispatch_mobile.models.AssignmentActionResponse
 import com.example.dispatch_mobile.models.AuthSession
+import com.example.dispatch_mobile.models.DutyStatusResponse
 import com.example.dispatch_mobile.models.IncidentRecord
 import com.example.dispatch_mobile.models.IncidentStatus
 import com.example.dispatch_mobile.models.UserRole
@@ -155,5 +158,46 @@ class ModelsAndConfigTest {
         assertEquals("LM", Formatters.initials("Lily Morgan"))
         assertEquals("01:34", Formatters.mmSs(94_000L))
         assertEquals("HIGH", ObsidianColors.severityLabel(4))
+    }
+
+    @Test
+    fun parsesOperatorMissionAndActionResponses() {
+        val duty = DutyStatusResponse.fromJson(
+            JSONObject("""{"operatorId":21,"status":"AVAILABLE","assignmentsTriggered":1}"""),
+        )
+        assertEquals(21, duty.operatorId)
+        assertEquals("AVAILABLE", duty.status)
+        assertEquals(1, duty.assignmentsTriggered)
+
+        val assignment = ActiveAssignmentResponse.fromJson(
+            JSONObject(
+                """
+                {
+                  "assignmentId": 55,
+                  "operatorId": 21,
+                  "incidentId": 1042,
+                  "incidentStatus": "ASSIGNED",
+                  "severity": 5,
+                  "description": "Building fire",
+                  "incidentLatitude": 31.2001,
+                  "incidentLongitude": 29.9187,
+                  "effectivePriority": 54.5,
+                  "assignedAt": "2026-12-23T22:00:00"
+                }
+                """.trimIndent(),
+            ),
+        )
+        assertEquals(55, assignment.assignmentId)
+        assertEquals(IncidentStatus.ASSIGNED, assignment.incidentStatus)
+        assertEquals(5, assignment.severity)
+        assertEquals(54.5, assignment.effectivePriority, 0.01)
+
+        val resolved = AssignmentActionResponse.fromJson(
+            JSONObject(
+                """{"assignmentId":55,"incidentId":1042,"operatorId":21,"incidentStatus":"RESOLVED","operatorStatus":"AVAILABLE","nextAssignmentsTriggered":0}""",
+            ),
+        )
+        assertEquals(IncidentStatus.RESOLVED, resolved.incidentStatus)
+        assertEquals("AVAILABLE", resolved.operatorStatus)
     }
 }

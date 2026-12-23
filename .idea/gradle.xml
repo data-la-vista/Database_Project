@@ -11,6 +11,18 @@
           </set>
         </option>
       </GradleProjectSettings>
+      <GradleProjectSettings>
+        <option name="externalProjectPath" value="$PROJECT_DIR$/mobile_app" />
+        <option name="modules">
+          <set>
+            <option value="$PROJECT_DIR$/mobile_app" />
+            <option value="$PROJECT_DIR$/mobile_app/app" />
+          </set>
+        </option>
+      </GradleProjectSettings>
+      <GradleProjectSettings>
+        <option name="externalProjectPath" value="$PROJECT_DIR$/mobile_app/app" />
+      </GradleProjectSettings>
     </option>
   </component>
 </project>
