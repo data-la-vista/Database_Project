@@ -1,7 +1,9 @@
 package com.alexu.dispatch.config;
 
-import com.dispatch.realtime.auth.JwtHandshakeInterceptor;
-import com.dispatch.realtime.handler.DispatchWebSocketHandler;
+
+
+import com.alexu.dispatch.auth.JwtHandshakeInterceptor;
+import com.alexu.dispatch.websockets.DispatchWebSocketHandler;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.socket.config.annotation.EnableWebSocket;
