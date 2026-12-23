@@ -1,149 +1,169 @@
-# Rapid Response Dispatch System — Part A (Phase 1)
+# Rapid Response Dispatch System
 
-Alexandria University — Faculty of Engineering — Database Systems Project.
+Alexandria University, Faculty of Engineering, Database Systems Project.
 
-This repository contains the **MySQL 8 database layer** (schema, triggers, stored procedure, seed data, and concurrency checks) and the **Phase 1 Spring Boot (raw JDBC + HikariCP) REST backend**.
+Citizens report emergencies from a mobile app. The server assigns the best available operator automatically, and the database guarantees that no operator or incident is ever double-assigned.
 
-> **Zero ORM:** Uses `spring-boot-starter-jdbc` (`JdbcTemplate`, `NamedParameterJdbcTemplate`, `CallableStatement`, HikariCP) exclusively. There is **no JPA, Hibernate ORM, or Spring Data** anywhere in the project.
-
----
+| Part | Folder | Stack |
+|---|---|---|
+| Database | root `*.sql`, `sql/`, `DB_Triggers_&_Procedures/` | MySQL 8 (schema, triggers, stored procedure, seed) |
+| Backend | `src/` | Spring Boot 3, raw JDBC + HikariCP (no ORM), JWT |
+| Mobile app | `mobile_app/` | Kotlin, Jetpack Compose, `osmdroid` (OpenStreetMap) |
 
 ## 1. Prerequisites
-- **Java 21+** (compiled with `--release 21`, tested on JDK 21+ / Gradle 9.8.0 wrapper included)
-- **MySQL 8.0+** (InnoDB, spatial functions `ST_PointFromText` / `ST_Distance_Sphere` with `SRID 4326`)
-- **Python 3.10+** with `requests` (`pip install requests`) for the HTTP concurrency proof (`pymysql` is optional — the script falls back to the `mysql` CLI automatically)
-- **Postman** (optional, for importing the provided collection)
 
----
+- Java 21+ (Gradle wrapper included)
+- MySQL 8.0+
+- Python 3.10+ with `requests` (only for the concurrency proof)
+- Android SDK (for the mobile app); an Android phone with USB debugging, or an emulator
 
-## 2. Database Setup (Run SQL Files in Exact Order)
+## 2. Database setup
 
-Execute the SQL scripts against MySQL 8 in this exact order:
+Run the four files in this order. They create the database, so no manual `CREATE DATABASE` is needed. The seed file empties the tables first, so re-running it resets all data.
+
+```bash
+mysql -u root -p < Rapid_Dispatch_System_creation_schema.sql
+mysql -u root -p < "DB_Triggers_&_Procedures/Integrity_Validation_Triggers.sql"
+mysql -u root -p < rapid_dispatch_seed-v2.sql
+mysql -u root -p < sql/05_fixes.sql
+```
+
+`sql/05_fixes.sql` must run last: it re-creates `sp_dispatch_next_incident()` with valid comment syntax (the original file fails in the `mysql` CLI with `ERROR 1064`).
+
+Run these as separate commands in the normal terminal, not inside the `mysql>` prompt. If you want to run SQL by hand: `mysql -u root -p Rapid_Dispatch_System`.
+
+**Seeded accounts** (all use the password `Admin@1234`):
+
+| Role | Email |
+|---|---|
+| ADMIN | `zaid.brown.1@dispatch.cascadia.gov` |
+| OPERATOR | `lily.morgan.21@ops.cascadia.gov` |
+| CITIZEN | `ananya.young.1021@gmail.com` |
+
+You can also register new citizens and operators with `POST /api/auth/signup`. Admin signup is rejected with `403`.
+
+> Seed locations: the 1000 operators are placed in a ~2 km x 2 km area of Alexandria (lat 31.1911 to 31.2091, lon 29.9082 to 29.9292). The seeded incidents are still in the original Cascadia area, so for realistic dispatches report new incidents from the app or move the seeded ones into the same area.
+
+## 3. Run the server
+
+```bash
+export DB_URL='jdbc:mysql://localhost:3306/Rapid_Dispatch_System?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Africa/Cairo'
+DB_USER=root DB_PASSWORD='YOUR_MYSQL_PASSWORD' sh gradlew bootRun
+```
+
+Wait for `Started DispatchApplication`. Leave this terminal open.
+
+- Use `sh gradlew ...` instead of `./gradlew ...`: the script can lose its execute permission when the project is zipped or copied (`zsh: permission denied: ./gradlew`). Alternatively run `chmod +x gradlew` once and then `./gradlew` works.
+- `DB_URL` sets the database address and the time zone (`serverTimezone=Africa/Cairo`). Change it if your MySQL is elsewhere or uses another time zone.
+- Swagger UI: `http://localhost:8080/swagger-ui.html`
+- If port 8080 is busy, add `SERVER_PORT=8081` before the command.
+- Run tests: `sh gradlew test`
+
+| Environment variable | Default | Purpose |
+|---|---|---|
+| `DB_URL` | `jdbc:mysql://localhost:3306/Rapid_Dispatch_System?...` | JDBC URL (database address and time zone) |
+| `DB_PASSWORD` | empty | MySQL password |
+| `DB_USER` | `root` | MySQL user |
+| `SERVER_PORT` | `8080` | HTTP port |
+| `JWT_SECRET` | dev default | Token signing secret (change outside local development) |
+| `DB_POOL_SIZE` | `50` | Connection pool size |
+
+Priority weights, aging rate and retry settings are in `src/main/resources/dispatch-config.yml`.
+
+<details>
+<summary>Windows (PowerShell) equivalents</summary>
 
 ```powershell
 $MYSQL = "C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe"
 $env:MYSQL_PWD = "YOUR_MYSQL_PASSWORD"
-
 Get-Content Rapid_Dispatch_System_creation_schema.sql -Raw | & $MYSQL -u root
 Get-Content "DB_Triggers_&_Procedures\Integrity_Validation_Triggers.sql" -Raw | & $MYSQL -u root
 Get-Content rapid_dispatch_seed-v2.sql -Raw | & $MYSQL -u root
 Get-Content sql\05_fixes.sql -Raw | & $MYSQL -u root
+
+$env:DB_PASSWORD = "YOUR_MYSQL_PASSWORD"
+.\gradlew.bat bootRun
+```
+</details>
+
+## 4. Run the mobile app (Kotlin)
+
+The phone and the laptop running the server must be on the same Wi-Fi network.
+
+```bash
+cd mobile_app
+adb devices                           # find your connected device or emulator
+
+IP=$(ipconfig getifaddr en0)          # macOS Wi-Fi (Linux: hostname -I)
+echo $IP                              # must print an address like 192.168.1.23
+
+sh gradlew installDebug \
+  -PAPI_BASE_URL=http://$IP:8080 \
+  -PWS_URL=ws://$IP:8080/ws
+adb shell am start -n com.example.dispatch_mobile/.MainActivity
 ```
 
-> **Note on `DB_Triggers_&_Procedures/Dispatch_Next_Incident_Procedure.sql`:** The original procedure file contains `---` / `----` comments (missing a space after `--`), which MySQL Workbench strips automatically but `mysql` CLI rejects with `ERROR 1064`. `sql/05_fixes.sql` recreates `sp_dispatch_next_incident()` cleanly with valid MySQL comment syntax and return values without modifying any original SQL file.
+- **Android emulator:** run `sh gradlew installDebug` with no flags. The defaults point to `10.0.2.2:8080`, which is the host machine as seen from the emulator.
+- **The server address is fixed at build time.** If the laptop's IP changes, run the command again with the new `$IP`.
+- **Release build (smoother):**
+  ```bash
+  sh gradlew assembleRelease \
+    -PAPI_BASE_URL=http://$IP:8080 \
+    -PWS_URL=ws://$IP:8080/ws
+  adb -s <device-id> install -r app/build/outputs/apk/release/app-release.apk
+  ```
 
-### Seeded Accounts Ready After `sql/05_fixes.sql`
-| Role | Email | Password |
+| Gradle `-P` flag | Default | Purpose |
 |---|---|---|
-| `ADMIN` (ids 1–20) | `zaid.brown.1@dispatch.cascadia.gov` | `Admin@1234` |
-| `OPERATOR` (id 21) | `lily.morgan.21@ops.cascadia.gov` | `Admin@1234` |
-| `CITIZEN` (id 1021) | `ananya.young.1021@gmail.com` | `Admin@1234` |
+| `API_BASE_URL` | `http://10.0.2.2:8080` | REST API address |
+| `WS_URL` | `ws://10.0.2.2:8080/ws` | WebSocket address (token added automatically) |
+| `USE_MOCK_WS` | `false` | Skip the WebSocket and use REST polling only |
+| `USE_STANDARD_OSM` | `true` | Use standard OpenStreetMap tiles instead of the dark theme |
 
-*(You can also register new `CITIZEN` and `OPERATOR` accounts via `POST /api/auth/signup`; `ADMIN` registration via signup is always rejected with HTTP `403`.)*
+Live updates use the WebSocket at `/ws` once the backend WebSocket layer is merged. Until then, the citizen tracker falls back to REST polling every 4 seconds. The badge on the tracker shows **LIVE** (WebSocket) or **SYNC** (polling).
 
----
+**Troubleshooting**
+- `INSTALL_FAILED_USER_RESTRICTED` on Xiaomi/POCO phones: enable **Install via USB** in Developer options and accept the prompt on the phone.
+- The app can't reach the server: check that `echo $IP` was not empty, the server is running, and `http://$IP:8080/swagger-ui.html` opens in the phone's browser.
 
-## 3. Configuration & Environment Variables
+## 5. REST API
 
-Database and pool settings live in `src/main/resources/application.yml`; priority weights, aging rate, max assignment batch size, deadlock retry policy, and JWT settings live in **`src/main/resources/dispatch-config.yml`**.
+All endpoints except auth need `Authorization: Bearer <JWT>` from `POST /api/auth/login`.
 
-| Environment Variable | Default | Description |
+| Role | Endpoint | Purpose |
 |---|---|---|
-| `DB_URL` | `jdbc:mysql://localhost:3306/Rapid_Dispatch_System?...` | MySQL JDBC URL |
-| `DB_USER` | `root` | MySQL username |
-| `DB_PASSWORD` | *(empty)* | MySQL password |
-| `DB_POOL_SIZE` | `50` | HikariCP maximum pool size |
-| `SERVER_PORT` | `8080` | HTTP server port |
-| `JWT_SECRET` | *(dev default in `dispatch-config.yml`)* | HS256 signing secret (min 32 bytes) |
-| `JWT_EXPIRATION_MS` | `86400000` (24h) | JWT expiration in milliseconds |
-| `DISPATCH_MAX_BATCH_SIZE` | `50` | Max assignments drained per trigger call |
+| Public | `POST /api/auth/signup`, `POST /api/auth/login` | Register citizen/operator, log in |
+| Citizen | `POST /api/incidents` | Report an incident (`latitude`, `longitude`, `severity` 1-5, `description`) |
+| Citizen | `GET /api/incidents/mine`, `GET /api/incidents/{id}` | List own incidents, view status and assigned operator |
+| Operator | `POST /api/operators/duty/on`, `/duty/off` | Go on or off duty |
+| Operator | `POST /api/operators/location` | GPS update (every 2-3 s) |
+| Operator | `GET /api/operators/me/assignment` | Current mission |
+| Operator | `POST /api/assignments/{id}/arrive`, `/resolve` | Mark arrived, then resolved |
+| Admin | `GET /api/admin/incidents`, `/operators`, `/stats` | Live overview and statistics |
+| Admin | `POST /api/admin/assign/run` | Trigger one assignment (`?drain=true` for a batch) |
 
----
+Import `postman/dispatch.postman_collection.json` and `postman/dispatch.postman_environment.json` into Postman and run the folders in order.
 
-## 4. Build & Run the Server
+## 6. How double assignment is prevented
 
-### Run tests & build JAR
-```powershell
-.\gradlew.bat --no-daemon build
+1. `incident_assignment` has `UNIQUE` columns `active_operator_id` and `active_incident_id`. They are set while a mission is active and set to `NULL` when it is resolved, so MySQL rejects a second active assignment for the same operator or incident.
+2. `sp_dispatch_next_incident()` runs in a transaction and picks rows with `FOR UPDATE SKIP LOCKED`, so concurrent workers take different rows.
+3. Triggers enforce the incident lifecycle (`PENDING → ASSIGNED → ARRIVED → RESOLVED`) and operator rules.
+4. Priority: each incident gets `virtual_created_at = created_at − severity × 40 s`. Dispatch always takes the oldest virtual time, so higher severity goes first, and waiting incidents age upward.
+
+**Prove it** (server and MySQL running):
+```bash
+python3 tests/concurrency/concurrency_proof.py \
+  --base-url http://localhost:8080 \
+  --db-user root --db-password YOUR_MYSQL_PASSWORD \
+  --threads 100 --operators 20 --incidents 120 \
+  --mode mixed --output tests/concurrency/results.txt
 ```
+The report ends with PASS when there are zero double assignments. For the constraint demo: `mysql -u root -p --force < sql/constraint_violation_demo.sql`.
 
-### Start the Spring Boot server (PowerShell)
-```powershell
-$env:DB_USER="root"
-$env:DB_PASSWORD="YOUR_MYSQL_PASSWORD"
-$env:DB_POOL_SIZE="50"
-.\gradlew.bat --no-daemon bootRun
-```
-Or run the built fat JAR:
-```powershell
-java -jar build\libs\database_project-1.0.0.jar
-```
+## 7. Documentation
 
-### Swagger / OpenAPI Docs
-Once the server is running:
-- **Swagger UI:** `http://localhost:8080/swagger-ui.html`
-- **OpenAPI JSON:** `http://localhost:8080/v3/api-docs`
-
----
-
-## 5. REST API Overview
-
-| Role | Method & Path | Description |
-|---|---|---|
-| Public | `POST /api/auth/signup` | Register `CITIZEN` or `OPERATOR` (`ADMIN` forbidden → `403`) |
-| Public | `POST /api/auth/login` | Authenticate any role → returns Bearer JWT (`userId`, `role`) |
-| `CITIZEN` | `POST /api/incidents` | Report incident (`latitude`, `longitude`, `severity` 1–5, `description`) & trigger dispatch |
-| `CITIZEN` / `ADMIN` | `GET /api/incidents/{id}` | View incident status & assigned operator (owner or admin only) |
-| `CITIZEN` | `GET /api/incidents/mine` | List incidents reported by logged-in citizen |
-| `OPERATOR` | `POST /api/operators/duty/on` | Go on duty (`AVAILABLE`), optional initial `{latitude, longitude}`, trigger dispatch |
-| `OPERATOR` | `POST /api/operators/duty/off` | Go off duty (`OFF_DUTY`); blocked by DB trigger (`409`) if on an active mission |
-| `OPERATOR` | `POST /api/operators/location` | High-frequency GPS update (single cheap parameterized UPSERT, zero extra reads) |
-| `OPERATOR` | `GET /api/operators/me/assignment` | Fetch current active assignment & incident details |
-| `OPERATOR` | `POST /api/assignments/{id}/arrive` | Transition active mission `ASSIGNED → ARRIVED` |
-| `OPERATOR` | `POST /api/assignments/{id}/resolve` | Transition `ARRIVED → RESOLVED`, free operator via trigger, dispatch next waiting incident |
-| `ADMIN` | `GET /api/admin/incidents` | All incidents with live `effectivePriority` and assignment state |
-| `ADMIN` | `GET /api/admin/operators` | All operators with status, last GPS coordinates, and active mission |
-| `ADMIN` | `GET /api/admin/stats` | Phase 1 summary stats (counts by status + average wait times) |
-| `ADMIN` | `POST /api/admin/assign/run` | Trigger a single atomic assignment (`?drain=true` for guarded batch) |
-
----
-
-## 6. Importing the Postman Collection
-
-1. Open Postman → **Import** both files from `postman/`:
-   - `postman/dispatch.postman_collection.json`
-   - `postman/dispatch.postman_environment.json`
-2. Select the **`Rapid Dispatch Local`** environment in the top-right dropdown.
-3. Run requests in folder order (`1. Auth` → `2. Operator` → `3. Citizen` → `4. Admin`). Test scripts automatically capture `adminToken`, `citizenToken`, `operatorToken`, `incidentId`, and `assignmentId`.
-
----
-
-## 7. Running the Concurrency Proof & DB Constraint Demo
-
-### HTTP Concurrency Proof (100 Simultaneous Threads via Barrier)
-With MySQL and the Spring Boot server running:
-```powershell
-python tests\concurrency\concurrency_proof.py `
-  --base-url http://localhost:8080 `
-  --db-user root `
-  --db-password YOUR_MYSQL_PASSWORD `
-  --threads 100 `
-  --operators 20 `
-  --incidents 120 `
-  --mode mixed `
-  --output tests\concurrency\results.txt
-```
-See `tests/concurrency/README.md` for all options, and `sql/concurrency_check.sql` for the standalone zero-double-assignment SQL verification queries.
-
-### Direct Database Constraint Enforcement Demo
-Proves MySQL itself blocks duplicate active assignments (`ERROR 1062`) and illegal status transitions (`ERROR 1644`) even outside Java:
-```powershell
-mysql -u root -p --force < sql\constraint_violation_demo.sql
-```
-
----
-
-## 8. Documentation
-- **Backend Design Notes (draft for 2–3 page Phase 1 report):** `docs/design-notes-backend.md`
-- **Backend Decision Log (10 entries):** `docs/decision-log-backend.md`
-- **Concurrency Proof Guide & Results:** `tests/concurrency/README.md`, `tests/concurrency/results.txt`
+- `docs/design-notes-backend.md`: backend design notes
+- `docs/decision-log-backend.md`: decision log
+- `tests/concurrency/README.md` and `results.txt`: concurrency proof guide and results
+- `mobile_app/README.md`: mobile app notes
