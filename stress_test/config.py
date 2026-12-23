@@ -32,6 +32,15 @@ TIERS = {
     },
 }
 DEFAULT_PASSWORD = os.getenv("LOAD_TEST_PASSWORD", "LoadTest123!")
+
+# Seeded Admin account inserted by run_tier.sh after DB reset so the Admin Web Map
+# can log in and monitor live load tests immediately.
+ADMIN_FULL_NAME = os.getenv("ADMIN_FULL_NAME", "Zaid Brown")
+ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "zaid.brown.1@dispatch.cascadia.gov")
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "Admin@1234")
+# Verified Spring Security BCryptPasswordEncoder(10) hash for "Admin@1234"
+ADMIN_PASSWORD_BCRYPT = "$2a$10$tNnQQc5C4rDu/9/.WDKP8ubTsxwWb7IU9Qn3R05R/Y8L8rFuRAROG"
+
 if TIER not in TIERS:
     raise ValueError("Tier doesnt exist")
 ACTIVE_TIER = TIERS[TIER]

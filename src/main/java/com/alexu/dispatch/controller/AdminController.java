@@ -3,6 +3,7 @@ package com.alexu.dispatch.controller;
 import com.alexu.dispatch.dto.AdminDtos;
 import com.alexu.dispatch.dto.IncidentDtos;
 import com.alexu.dispatch.service.AdminService;
+import com.alexu.dispatch.service.LoadTestRunnerService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ResponseEntity;
@@ -20,9 +21,11 @@ import java.util.List;
 public class AdminController {
 
     private final AdminService adminService;
+    private final LoadTestRunnerService loadTestRunnerService;
 
-    public AdminController(AdminService adminService) {
+    public AdminController(AdminService adminService, LoadTestRunnerService loadTestRunnerService) {
         this.adminService = adminService;
+        this.loadTestRunnerService = loadTestRunnerService;
     }
 
     @GetMapping("/incidents")
@@ -58,5 +61,25 @@ public class AdminController {
             return ResponseEntity.ok(adminService.runBatchAssignment());
         }
         return ResponseEntity.ok(adminService.runSingleAssignment());
+    }
+
+    @PostMapping("/scripts/run")
+    @Operation(summary = "Launch a whitelisted Phase 2 load-test script (SMOKE, BASELINE, STRESS, SPIKE) from the Admin UI")
+    public ResponseEntity<AdminDtos.ScriptRunStatus> runLoadTestScript(
+            @RequestParam(name = "tier") String tier
+    ) {
+        return ResponseEntity.accepted().body(loadTestRunnerService.startScript(tier));
+    }
+
+    @GetMapping("/scripts/status")
+    @Operation(summary = "Get current load-test script execution status and recent console output")
+    public ResponseEntity<AdminDtos.ScriptRunStatus> getLoadTestStatus() {
+        return ResponseEntity.ok(loadTestRunnerService.getStatus());
+    }
+
+    @PostMapping("/scripts/stop")
+    @Operation(summary = "Stop the currently running load-test script and its worker processes")
+    public ResponseEntity<AdminDtos.ScriptRunStatus> stopLoadTestScript() {
+        return ResponseEntity.ok(loadTestRunnerService.stopCurrent());
     }
 }

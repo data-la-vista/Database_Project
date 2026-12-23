@@ -30,6 +30,9 @@ AVAILABLE_OP_IDS = deque(range(OP_START, OP_END + 1))
 
 @events.init.add_listener
 def _register_graceful_quit(environment, **kwargs):
+    if not hasattr(signal, "SIGUSR1"):
+        return
+
     def _quit_on_usr1():
         if environment.runner is not None:
             environment.runner.quit()

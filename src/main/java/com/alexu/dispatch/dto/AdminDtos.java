@@ -116,4 +116,16 @@ public final class AdminDtos {
             List<OperatorUtilizationRow> topOperators
     ) {
     }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record ScriptRunStatus(
+            boolean running,
+            String tier,
+            Long pid,
+            String startedAt,
+            String finishedAt,
+            Integer exitCode,
+            List<String> recentLogs
+    ) {
+    }
 }

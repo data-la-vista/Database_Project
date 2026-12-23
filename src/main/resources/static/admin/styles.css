@@ -110,6 +110,11 @@ html, body {
   border-color: var(--op-busy);
 }
 
+/* Dark-mode CSS filter for free OpenStreetMap tiles (no API key required) */
+.osm-dark-tiles {
+  filter: invert(100%) hue-rotate(180deg) brightness(82%) contrast(95%) saturate(65%);
+}
+
 .error-box {
   background: rgba(168, 51, 55, 0.16);
   border: 1px solid rgba(168, 51, 55, 0.6);
@@ -223,7 +228,7 @@ html, body {
   user-select: none;
 }
 
-.btn-ghost, .btn-accent {
+.btn-ghost, .btn-accent, .btn-danger {
   border-radius: 5px;
   padding: 6px 10px;
   font-size: 11.5px;
@@ -244,6 +249,41 @@ html, body {
   color: var(--bg-canvas);
 }
 .btn-accent:hover { opacity: 0.9; }
+.btn-accent:disabled { opacity: 0.55; cursor: not-allowed; }
+
+.btn-danger {
+  background: var(--s5);
+  border: 1px solid rgba(168, 51, 55, 0.9);
+  color: var(--ink-primary);
+}
+.btn-danger:hover { opacity: 0.9; }
+
+.script-runner-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  padding: 2px 4px 2px 6px;
+}
+
+.script-select {
+  background: transparent;
+  border: none;
+  color: var(--ink-primary);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 2px;
+  outline: none;
+  cursor: pointer;
+}
+
+.script-select option {
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+}
 
 /* Workspace */
 .workspace {

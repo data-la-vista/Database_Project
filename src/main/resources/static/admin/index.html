@@ -10,7 +10,7 @@
     integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
     crossorigin=""
   />
-  <link rel="stylesheet" href="/admin/styles.css" />
+  <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <!-- Admin Login Overlay -->
@@ -56,7 +56,17 @@
         <label class="toggle-chip"><input type="checkbox" id="toggle-resolved" /> Resolved</label>
 
         <button id="btn-tile-mode" class="btn-ghost" title="Switch map tiles">Dark Map</button>
-        <button id="btn-dispatch" class="btn-accent" title="Trigger POST /api/admin/assign/run">Run Dispatch</button>
+        <div class="script-runner-group">
+          <select id="script-select" class="script-select" title="Select simulation script or single dispatch">
+            <option value="SMOKE">Smoke (5 ops / 15 inc)</option>
+            <option value="BASELINE">Baseline (100 ops / 1k)</option>
+            <option value="STRESS">Stress (500 ops / 5k)</option>
+            <option value="SPIKE">Spike (1k ops / 1k)</option>
+            <option value="DISPATCH_ONCE">Dispatch Next (1x)</option>
+          </select>
+          <button id="btn-dispatch" class="btn-accent" title="Run selected script or dispatch">Run</button>
+          <button id="btn-stop-script" class="btn-danger hidden" title="Stop running load-test script">Stop</button>
+        </div>
         <button id="btn-refresh" class="btn-ghost" title="Re-hydrate from REST">Refresh</button>
         <button id="btn-logout" class="btn-ghost">Sign Out</button>
       </div>

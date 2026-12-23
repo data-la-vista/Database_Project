@@ -18,6 +18,7 @@ import com.alexu.dispatch.exception.GlobalExceptionHandler;
 import com.alexu.dispatch.service.AdminService;
 import com.alexu.dispatch.service.AuthService;
 import com.alexu.dispatch.service.IncidentService;
+import com.alexu.dispatch.service.LoadTestRunnerService;
 import com.alexu.dispatch.service.OperatorService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -73,6 +74,9 @@ class WebSecurityAndControllerTests {
 
     @MockitoBean
     private AdminService adminService;
+
+    @MockitoBean
+    private LoadTestRunnerService loadTestRunnerService;
 
     private String citizenToken;
     private String operatorToken;

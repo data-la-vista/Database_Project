@@ -33,6 +33,10 @@
     manualClose: false,
     darkTiles: true,
     wsEventCount: 0,
+    scriptPollTimer: null,
+    scriptRunning: false,
+    scriptLastLogCount: 0,
+    scriptRefreshedAfterReset: false,
   };
 
   // DOM References
@@ -53,7 +57,9 @@
     toggleLines: document.getElementById("toggle-lines"),
     toggleResolved: document.getElementById("toggle-resolved"),
     btnTileMode: document.getElementById("btn-tile-mode"),
+    scriptSelect: document.getElementById("script-select"),
     btnDispatch: document.getElementById("btn-dispatch"),
+    btnStopScript: document.getElementById("btn-stop-script"),
     btnRefresh: document.getElementById("btn-refresh"),
     btnLogout: document.getElementById("btn-logout"),
     activeAssignmentsPill: document.getElementById("active-assignments-pill"),
@@ -91,10 +97,10 @@
     if (map) return;
     map = L.map("map", { zoomControl: true, preferCanvas: true }).setView(ALEXANDRIA_CENTER, 14);
 
-    darkLayer = L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-      subdomains: "abcd",
+    darkLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
-      attribution: "&copy; OpenStreetMap &copy; CARTO",
+      className: "osm-dark-tiles",
+      attribution: "&copy; OpenStreetMap contributors",
     });
     osmLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
@@ -671,11 +677,13 @@
     initMap();
     setTimeout(() => map.invalidateSize(), 50);
     connectWebSocket();
+    pollScriptStatus();
   }
 
   function logout(message = null) {
     state.manualClose = true;
     clearTimers();
+    stopScriptPolling();
     if (state.ws) {
       try { state.ws.close(1000, "Admin logout"); } catch (_) { /* ignore */ }
       state.ws = null;
@@ -763,21 +771,119 @@
     }
   });
 
-  el.btnDispatch.addEventListener("click", async () => {
-    el.btnDispatch.disabled = true;
+  function stopScriptPolling() {
+    if (state.scriptPollTimer) {
+      clearInterval(state.scriptPollTimer);
+      state.scriptPollTimer = null;
+    }
+  }
+
+  function updateScriptUi(status) {
+    const running = Boolean(status && status.running);
+    state.scriptRunning = running;
+    el.scriptSelect.disabled = running;
+    el.btnDispatch.disabled = running;
+    el.btnDispatch.textContent = running ? `${status.tier}...` : "Run";
+    el.btnStopScript.classList.toggle("hidden", !running);
+  }
+
+  async function pollScriptStatus() {
+    if (!state.token) return;
     try {
-      const res = await apiFetch("/api/admin/assign/run", { method: "POST" });
-      pushEventFeed(
-        "ADMIN_DISPATCH",
-        res.assigned
-          ? `Assigned ${padCode("#", res.incidentId, 4)} -> ${padCode("OP-", res.operatorId)}`
-          : `No match (${res.dispatchStatus})`,
-      );
-      scheduleAnalyticsRefresh();
+      const status = await apiFetch("/api/admin/scripts/status");
+      updateScriptUi(status);
+
+      const logs = status.recentLogs || [];
+      if (logs.length > state.scriptLastLogCount) {
+        const newLines = logs.slice(state.scriptLastLogCount);
+        for (const line of newLines) {
+          if (
+            line.includes("[1/5]") ||
+            line.includes("[2/5]") ||
+            line.includes("[3/5]") ||
+            line.includes("[4/5]") ||
+            line.includes("[5/5]") ||
+            line.includes("AVAILABLE!") ||
+            line.includes("[ERROR]") ||
+            line.includes("[runner]")
+          ) {
+            pushEventFeed("SCRIPT", line.slice(0, 140));
+          }
+          // Once DB reset finishes and operators start spawning, clear old markers & re-hydrate cleanly
+          if (!state.scriptRefreshedAfterReset && line.includes("[2/5]")) {
+            state.scriptRefreshedAfterReset = true;
+            hydrateAll();
+          }
+        }
+        state.scriptLastLogCount = logs.length;
+      }
+
+      if (status.running && !state.scriptPollTimer) {
+        state.scriptPollTimer = setInterval(pollScriptStatus, 2000);
+      } else if (!status.running && state.scriptPollTimer) {
+        stopScriptPolling();
+        if (status.exitCode != null && status.exitCode !== 0 && logs.length > 0) {
+          const tail = logs.slice(-2).join(" | ");
+          pushEventFeed("SCRIPT_ERROR", `Exit ${status.exitCode}: ${tail.slice(0, 140)}`);
+        }
+        hydrateAll();
+      }
+    } catch (_) {
+      /* ignore transient poll error */
+    }
+  }
+
+  el.btnDispatch.addEventListener("click", async () => {
+    const selected = el.scriptSelect.value;
+
+    if (selected === "DISPATCH_ONCE") {
+      el.btnDispatch.disabled = true;
+      try {
+        const res = await apiFetch("/api/admin/assign/run", { method: "POST" });
+        pushEventFeed(
+          "ADMIN_DISPATCH",
+          res.assigned
+            ? `Assigned ${padCode("#", res.incidentId, 4)} -> ${padCode("OP-", res.operatorId)}`
+            : `No match (${res.dispatchStatus})`,
+        );
+        scheduleAnalyticsRefresh();
+      } catch (err) {
+        pushEventFeed("DISPATCH_ERROR", err.message);
+      } finally {
+        el.btnDispatch.disabled = false;
+      }
+      return;
+    }
+
+    el.btnDispatch.disabled = true;
+    state.scriptLastLogCount = 0;
+    state.scriptRefreshedAfterReset = false;
+    try {
+      const status = await apiFetch(`/api/admin/scripts/run?tier=${encodeURIComponent(selected)}`, {
+        method: "POST",
+      });
+      updateScriptUi(status);
+      pushEventFeed("SCRIPT", `Launching ${selected} load test (PID ${status.pid})...`);
+      stopScriptPolling();
+      state.scriptPollTimer = setInterval(pollScriptStatus, 2000);
     } catch (err) {
-      pushEventFeed("DISPATCH_ERROR", err.message);
-    } finally {
+      pushEventFeed("SCRIPT_ERROR", err.message);
       el.btnDispatch.disabled = false;
+    }
+  });
+
+  el.btnStopScript.addEventListener("click", async () => {
+    el.btnStopScript.disabled = true;
+    try {
+      const status = await apiFetch("/api/admin/scripts/stop", { method: "POST" });
+      updateScriptUi(status);
+      stopScriptPolling();
+      pushEventFeed("SCRIPT", `Stopped ${status.tier || "load test"} script.`);
+      hydrateAll();
+    } catch (err) {
+      pushEventFeed("SCRIPT_ERROR", err.message);
+    } finally {
+      el.btnStopScript.disabled = false;
     }
   });
 
