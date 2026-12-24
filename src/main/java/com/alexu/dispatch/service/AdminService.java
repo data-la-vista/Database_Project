@@ -41,6 +41,10 @@ public class AdminService {
         return incidentRepository.getAdminStats();
     }
 
+    public AdminDtos.AdminAnalyticsResponse getAnalytics() {
+        return incidentRepository.getAdminAnalytics();
+    }
+
     public AdminDtos.DispatchAttemptResult runSingleAssignment() {
         return assignmentService.assignNext();
     }

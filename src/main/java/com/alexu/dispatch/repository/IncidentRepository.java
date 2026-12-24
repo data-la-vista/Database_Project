@@ -3,6 +3,9 @@ package com.alexu.dispatch.repository;
 import com.alexu.dispatch.config.DispatchProperties;
 import com.alexu.dispatch.dto.AdminDtos;
 import com.alexu.dispatch.dto.IncidentDtos;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -23,6 +26,8 @@ import java.util.Optional;
 
 @Repository
 public class IncidentRepository {
+
+    private static final Logger log = LoggerFactory.getLogger(IncidentRepository.class);
 
     private static final String BASE_INCIDENT_SELECT = """
             SELECT i.incident_id,
@@ -196,6 +201,193 @@ public class IncidentRepository {
                 avgWaitSeconds,
                 pendingAvgWaitSeconds
         );
+    }
+
+    /**
+     * Queries Phase 2 SQL views (`v_response_time_stats`, `v_incidents_per_hour`,
+     * `v_fleet_utilization`, `v_operator_utilization`) created by `sql/06_analytics_views.sql`.
+     * Falls back seamlessly to equivalent inline SQL if migration 06 has not been applied yet.
+     */
+    public AdminDtos.AdminAnalyticsResponse getAdminAnalytics() {
+        AdminDtos.ResponseTimeMetrics responseTimes = queryResponseTimeMetrics();
+        List<AdminDtos.HourlyIncidentBucket> hourly = queryIncidentsPerHour();
+        AdminDtos.FleetUtilizationMetrics fleet = queryFleetUtilization();
+        List<AdminDtos.OperatorUtilizationRow> topOps = queryTopOperators();
+        return new AdminDtos.AdminAnalyticsResponse(responseTimes, hourly, fleet, topOps);
+    }
+
+    private AdminDtos.ResponseTimeMetrics queryResponseTimeMetrics() {
+        String viewSql = """
+                SELECT assigned_count,
+                       arrived_count,
+                       resolved_count,
+                       min_dispatch_wait_seconds,
+                       max_dispatch_wait_seconds,
+                       avg_dispatch_wait_seconds,
+                       min_response_time_seconds,
+                       max_response_time_seconds,
+                       avg_response_time_seconds,
+                       min_resolution_time_seconds,
+                       max_resolution_time_seconds,
+                       avg_resolution_time_seconds
+                  FROM v_response_time_stats
+                """;
+        String fallbackSql = """
+                SELECT COUNT(ia.assignment_id) AS assigned_count,
+                       COUNT(ia.arrived_at) AS arrived_count,
+                       COUNT(ia.resolved_at) AS resolved_count,
+                       ROUND(MIN(GREATEST(TIMESTAMPDIFF(SECOND, i.created_at, ia.assigned_at), 0)), 2) AS min_dispatch_wait_seconds,
+                       ROUND(MAX(GREATEST(TIMESTAMPDIFF(SECOND, i.created_at, ia.assigned_at), 0)), 2) AS max_dispatch_wait_seconds,
+                       ROUND(AVG(GREATEST(TIMESTAMPDIFF(SECOND, i.created_at, ia.assigned_at), 0)), 2) AS avg_dispatch_wait_seconds,
+                       ROUND(MIN(CASE WHEN ia.arrived_at IS NOT NULL THEN GREATEST(TIMESTAMPDIFF(SECOND, i.created_at, ia.arrived_at), 0) END), 2) AS min_response_time_seconds,
+                       ROUND(MAX(CASE WHEN ia.arrived_at IS NOT NULL THEN GREATEST(TIMESTAMPDIFF(SECOND, i.created_at, ia.arrived_at), 0) END), 2) AS max_response_time_seconds,
+                       ROUND(AVG(CASE WHEN ia.arrived_at IS NOT NULL THEN GREATEST(TIMESTAMPDIFF(SECOND, i.created_at, ia.arrived_at), 0) END), 2) AS avg_response_time_seconds,
+                       ROUND(MIN(CASE WHEN ia.resolved_at IS NOT NULL THEN GREATEST(TIMESTAMPDIFF(SECOND, i.created_at, ia.resolved_at), 0) END), 2) AS min_resolution_time_seconds,
+                       ROUND(MAX(CASE WHEN ia.resolved_at IS NOT NULL THEN GREATEST(TIMESTAMPDIFF(SECOND, i.created_at, ia.resolved_at), 0) END), 2) AS max_resolution_time_seconds,
+                       ROUND(AVG(CASE WHEN ia.resolved_at IS NOT NULL THEN GREATEST(TIMESTAMPDIFF(SECOND, i.created_at, ia.resolved_at), 0) END), 2) AS avg_resolution_time_seconds
+                  FROM incident_assignment ia
+                  JOIN incident i ON i.incident_id = ia.incident_id
+                """;
+        RowMapper<AdminDtos.ResponseTimeMetrics> mapper = (rs, rowNum) -> new AdminDtos.ResponseTimeMetrics(
+                rs.getLong("assigned_count"),
+                rs.getLong("arrived_count"),
+                rs.getLong("resolved_count"),
+                getNullableDouble(rs, "min_dispatch_wait_seconds"),
+                getNullableDouble(rs, "max_dispatch_wait_seconds"),
+                getNullableDouble(rs, "avg_dispatch_wait_seconds"),
+                getNullableDouble(rs, "min_response_time_seconds"),
+                getNullableDouble(rs, "max_response_time_seconds"),
+                getNullableDouble(rs, "avg_response_time_seconds"),
+                getNullableDouble(rs, "min_resolution_time_seconds"),
+                getNullableDouble(rs, "max_resolution_time_seconds"),
+                getNullableDouble(rs, "avg_resolution_time_seconds")
+        );
+        return queryWithViewFallback(viewSql, fallbackSql, mapper).stream().findFirst()
+                .orElse(new AdminDtos.ResponseTimeMetrics(0, 0, 0, null, null, null, null, null, null, null, null, null));
+    }
+
+    private List<AdminDtos.HourlyIncidentBucket> queryIncidentsPerHour() {
+        String viewSql = """
+                SELECT hour_bucket, incident_count, critical_count, resolved_count, avg_severity
+                  FROM v_incidents_per_hour
+                 LIMIT 24
+                """;
+        String fallbackSql = """
+                SELECT DATE_FORMAT(created_at, '%Y-%m-%d %H:00:00') AS hour_bucket,
+                       COUNT(*) AS incident_count,
+                       SUM(CASE WHEN severity >= 4 THEN 1 ELSE 0 END) AS critical_count,
+                       SUM(CASE WHEN status = 'RESOLVED' THEN 1 ELSE 0 END) AS resolved_count,
+                       ROUND(AVG(severity), 2) AS avg_severity
+                  FROM incident
+                 GROUP BY DATE_FORMAT(created_at, '%Y-%m-%d %H:00:00')
+                 ORDER BY hour_bucket DESC
+                 LIMIT 24
+                """;
+        RowMapper<AdminDtos.HourlyIncidentBucket> mapper = (rs, rowNum) -> new AdminDtos.HourlyIncidentBucket(
+                rs.getString("hour_bucket"),
+                rs.getLong("incident_count"),
+                rs.getLong("critical_count"),
+                rs.getLong("resolved_count"),
+                getNullableDouble(rs, "avg_severity")
+        );
+        return queryWithViewFallback(viewSql, fallbackSql, mapper);
+    }
+
+    private AdminDtos.FleetUtilizationMetrics queryFleetUtilization() {
+        String viewSql = """
+                SELECT total_operators,
+                       on_duty_operators,
+                       busy_operators,
+                       available_operators,
+                       off_duty_operators,
+                       instant_utilization_percent,
+                       overall_utilization_percent,
+                       avg_time_based_utilization_percent
+                  FROM v_fleet_utilization
+                """;
+        String fallbackSql = """
+                SELECT COUNT(*) AS total_operators,
+                       SUM(CASE WHEN status IN ('AVAILABLE', 'BUSY') THEN 1 ELSE 0 END) AS on_duty_operators,
+                       SUM(CASE WHEN status = 'BUSY' THEN 1 ELSE 0 END) AS busy_operators,
+                       SUM(CASE WHEN status = 'AVAILABLE' THEN 1 ELSE 0 END) AS available_operators,
+                       SUM(CASE WHEN status = 'OFF_DUTY' THEN 1 ELSE 0 END) AS off_duty_operators,
+                       COALESCE(ROUND(100.0 * SUM(CASE WHEN status = 'BUSY' THEN 1 ELSE 0 END)
+                           / NULLIF(SUM(CASE WHEN status IN ('AVAILABLE', 'BUSY') THEN 1 ELSE 0 END), 0), 2), 0.00)
+                           AS instant_utilization_percent,
+                       COALESCE(ROUND(100.0 * SUM(CASE WHEN status = 'BUSY' THEN 1 ELSE 0 END)
+                           / NULLIF(COUNT(*), 0), 2), 0.00)
+                           AS overall_utilization_percent,
+                       0.00 AS avg_time_based_utilization_percent
+                  FROM operator
+                """;
+        RowMapper<AdminDtos.FleetUtilizationMetrics> mapper = (rs, rowNum) -> new AdminDtos.FleetUtilizationMetrics(
+                rs.getLong("total_operators"),
+                rs.getLong("on_duty_operators"),
+                rs.getLong("busy_operators"),
+                rs.getLong("available_operators"),
+                rs.getLong("off_duty_operators"),
+                rs.getDouble("instant_utilization_percent"),
+                rs.getDouble("overall_utilization_percent"),
+                rs.getDouble("avg_time_based_utilization_percent")
+        );
+        return queryWithViewFallback(viewSql, fallbackSql, mapper).stream().findFirst()
+                .orElse(new AdminDtos.FleetUtilizationMetrics(0, 0, 0, 0, 0, 0.0, 0.0, 0.0));
+    }
+
+    private List<AdminDtos.OperatorUtilizationRow> queryTopOperators() {
+        String viewSql = """
+                SELECT operator_id,
+                       full_name,
+                       status,
+                       total_assignments,
+                       completed_assignments,
+                       active_assignments,
+                       busy_seconds,
+                       window_seconds,
+                       utilization_percent
+                  FROM v_operator_utilization
+                 ORDER BY active_assignments DESC, utilization_percent DESC, total_assignments DESC, operator_id ASC
+                 LIMIT 15
+                """;
+        String fallbackSql = """
+                SELECT o.operator_id,
+                       u.full_name,
+                       o.status,
+                       COUNT(ia.assignment_id) AS total_assignments,
+                       COUNT(ia.resolved_at) AS completed_assignments,
+                       SUM(CASE WHEN ia.active_operator_id IS NOT NULL THEN 1 ELSE 0 END) AS active_assignments,
+                       COALESCE(SUM(GREATEST(TIMESTAMPDIFF(SECOND, ia.assigned_at, COALESCE(ia.resolved_at, NOW())), 0)), 0) AS busy_seconds,
+                       COALESCE(GREATEST(TIMESTAMPDIFF(SECOND, MIN(ia.assigned_at), NOW()), 1), 0) AS window_seconds,
+                       COALESCE(LEAST(100.00, ROUND(100.0 * COALESCE(SUM(GREATEST(TIMESTAMPDIFF(SECOND, ia.assigned_at, COALESCE(ia.resolved_at, NOW())), 0)), 0)
+                           / NULLIF(GREATEST(TIMESTAMPDIFF(SECOND, MIN(ia.assigned_at), NOW()), 1), 0), 2)), 0.00) AS utilization_percent
+                  FROM operator o
+                  JOIN user u ON u.id = o.operator_id
+                  LEFT JOIN incident_assignment ia ON ia.operator_id = o.operator_id
+                 GROUP BY o.operator_id, u.full_name, o.status
+                 ORDER BY active_assignments DESC, utilization_percent DESC, total_assignments DESC, o.operator_id ASC
+                 LIMIT 15
+                """;
+        RowMapper<AdminDtos.OperatorUtilizationRow> mapper = (rs, rowNum) -> new AdminDtos.OperatorUtilizationRow(
+                rs.getLong("operator_id"),
+                rs.getString("full_name"),
+                rs.getString("status"),
+                rs.getLong("total_assignments"),
+                rs.getLong("completed_assignments"),
+                rs.getLong("active_assignments"),
+                rs.getLong("busy_seconds"),
+                rs.getLong("window_seconds"),
+                rs.getDouble("utilization_percent")
+        );
+        return queryWithViewFallback(viewSql, fallbackSql, mapper);
+    }
+
+    private <T> List<T> queryWithViewFallback(String viewSql, String fallbackSql, RowMapper<T> mapper) {
+        try {
+            return jdbc.query(viewSql, mapper);
+        } catch (DataAccessException ex) {
+            log.warn("Analytics SQL view unavailable (run sql/06_analytics_views.sql); using inline fallback: {}", ex.getMessage());
+            return jdbc.query(fallbackSql, mapper);
+        }
     }
 
     public static MapSqlParameterSource priorityParams(DispatchProperties.Priority priority) {

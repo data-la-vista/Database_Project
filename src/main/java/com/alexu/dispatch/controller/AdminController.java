@@ -43,6 +43,12 @@ public class AdminController {
         return ResponseEntity.ok(adminService.getStats());
     }
 
+    @GetMapping("/analytics")
+    @Operation(summary = "Phase 2 SQL view analytics: min/max/avg response times, incidents per hour, and unit utilization")
+    public ResponseEntity<AdminDtos.AdminAnalyticsResponse> getAnalytics() {
+        return ResponseEntity.ok(adminService.getAnalytics());
+    }
+
     @PostMapping("/assign/run")
     @Operation(summary = "Fire a direct assignment attempt (single by default for concurrency proof, or ?drain=true for batch)")
     public ResponseEntity<?> runAssignment(

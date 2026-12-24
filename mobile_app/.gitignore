@@ -1,0 +1,19 @@
+# Gradle / Android build artifacts
+/.gradle/
+/build/
+/app/build/
+/captures/
+/local.properties
+/.idea/
+*.iml
+.DS_Store
+
+# Signing keys (never commit)
+key.properties
+**/*.keystore
+**/*.jks
+
+# Keep wrapper files tracked
+!gradle/wrapper/gradle-wrapper.jar
+!gradlew
+!gradlew.bat

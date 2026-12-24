@@ -58,4 +58,62 @@ public final class AdminDtos {
             List<DispatchAttemptResult> assignments
     ) {
     }
+
+    public record ResponseTimeMetrics(
+            long assignedCount,
+            long arrivedCount,
+            long resolvedCount,
+            Double minDispatchWaitSeconds,
+            Double maxDispatchWaitSeconds,
+            Double avgDispatchWaitSeconds,
+            Double minResponseTimeSeconds,
+            Double maxResponseTimeSeconds,
+            Double avgResponseTimeSeconds,
+            Double minResolutionTimeSeconds,
+            Double maxResolutionTimeSeconds,
+            Double avgResolutionTimeSeconds
+    ) {
+    }
+
+    public record HourlyIncidentBucket(
+            String hourBucket,
+            long incidentCount,
+            long criticalCount,
+            long resolvedCount,
+            Double avgSeverity
+    ) {
+    }
+
+    public record FleetUtilizationMetrics(
+            long totalOperators,
+            long onDutyOperators,
+            long busyOperators,
+            long availableOperators,
+            long offDutyOperators,
+            double instantUtilizationPercent,
+            double overallUtilizationPercent,
+            double avgTimeBasedUtilizationPercent
+    ) {
+    }
+
+    public record OperatorUtilizationRow(
+            long operatorId,
+            String fullName,
+            String status,
+            long totalAssignments,
+            long completedAssignments,
+            long activeAssignments,
+            long busySeconds,
+            long windowSeconds,
+            double utilizationPercent
+    ) {
+    }
+
+    public record AdminAnalyticsResponse(
+            ResponseTimeMetrics responseTimes,
+            List<HourlyIncidentBucket> incidentsPerHour,
+            FleetUtilizationMetrics fleetUtilization,
+            List<OperatorUtilizationRow> topOperators
+    ) {
+    }
 }

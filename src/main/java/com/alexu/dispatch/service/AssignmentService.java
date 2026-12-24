@@ -2,10 +2,14 @@ package com.alexu.dispatch.service;
 
 import com.alexu.dispatch.config.DispatchProperties;
 import com.alexu.dispatch.dto.AdminDtos;
+import com.alexu.dispatch.dto.IncidentDtos;
 import com.alexu.dispatch.exception.GlobalExceptionHandler;
 import com.alexu.dispatch.repository.AssignmentRepository;
+import com.alexu.dispatch.repository.IncidentRepository;
+import com.alexu.dispatch.websockets.event.AssignmentCreatedEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 
@@ -13,6 +17,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
@@ -31,17 +36,23 @@ public class AssignmentService {
     private static final int MYSQL_ERR_LOCK_TIMEOUT = 1205;
 
     private final AssignmentRepository assignmentRepository;
+    private final IncidentRepository incidentRepository;
     private final DispatchProperties properties;
     private final List<AssignmentListener> listeners;
+    private final ApplicationEventPublisher eventPublisher;
 
     public AssignmentService(
             AssignmentRepository assignmentRepository,
+            IncidentRepository incidentRepository,
             DispatchProperties properties,
-            List<AssignmentListener> listeners
+            List<AssignmentListener> listeners,
+            ApplicationEventPublisher eventPublisher
     ) {
         this.assignmentRepository = assignmentRepository;
+        this.incidentRepository = incidentRepository;
         this.properties = properties;
         this.listeners = listeners;
+        this.eventPublisher = eventPublisher;
     }
 
     /**
@@ -60,6 +71,7 @@ public class AssignmentService {
                 if (result.assigned() && result.assignmentId() != null
                         && result.incidentId() != null && result.operatorId() != null) {
                     notifyAssigned(result.assignmentId(), result.incidentId(), result.operatorId());
+                    publishAssignmentCreated(result.incidentId(), result.operatorId());
                 }
                 return result;
             } catch (DataAccessException ex) {
@@ -122,6 +134,23 @@ public class AssignmentService {
                 log.error("AssignmentListener {} failed for assignmentId={}",
                         listener.getClass().getSimpleName(), assignmentId, ex);
             }
+        }
+    }
+
+    private void publishAssignmentCreated(long incidentId, long operatorId) {
+        Optional<IncidentDtos.IncidentResponse> incidentOpt =
+                incidentRepository.findById(incidentId, properties.getPriority());
+        if (incidentOpt.isPresent()) {
+            IncidentDtos.IncidentResponse incident = incidentOpt.get();
+            eventPublisher.publishEvent(new AssignmentCreatedEvent(
+                    incident.incidentId(),
+                    operatorId,
+                    incident.citizenId(),
+                    incident.latitude(),
+                    incident.longitude(),
+                    incident.severity(),
+                    incident.description()
+            ));
         }
     }
 }
